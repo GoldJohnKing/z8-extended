@@ -27,7 +27,7 @@ void bird_search_hears(struct bird_search *q, const struct bird_focus *f, double
         q->run = 0;
     if (what == BIRD_PASSED || what == BIRD_ZOOMS)
         return;
-    if (each > 0 && each <= EACH_MOST)
+    if (each != 0 && mag(each) <= EACH_MOST)
         q->each += (each - q->each) / KEPT;
     q->heard = ms;
     if (what == BIRD_MISSED && !q->run)

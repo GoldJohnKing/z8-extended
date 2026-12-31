@@ -180,7 +180,7 @@ static uint32_t is_creative(uint32_t id) { return id == CREATIVE; }
 static void notify(uint32_t lane, int32_t delta) { assert(lane == 5 && delta); g_notified++; }
 static uint32_t get(uint32_t id)
 {
-    if (id == 0x06001700)
+    if (id == 0x02001613)
         return g_bank;
     assert(id >= 0x1739 && id < 0x1739 + 12);
     return g_function[g_bank][id - 0x1739];

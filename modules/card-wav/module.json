@@ -1,0 +1,111 @@
+{
+  "schema": "z8-extended.module/v1",
+  "id": "card-wav",
+  "units": [
+    "src/adapter.c",
+    "src/picker.c",
+    "src/mark2_import.c",
+    "src/mark2_native_file.c",
+    "src/profile.c",
+    "src/profile_native.c",
+    "src/hooks.S"
+  ],
+  "include": [
+    "src"
+  ],
+  "exports": [
+    "card_wav_live_buffer_hook",
+    "mark2_discovery_submit",
+    "mark2_sound_refresh"
+  ],
+  "absent": {
+    "card_wav_live_buffer_hook": 0
+  },
+  "hooks": [
+    {
+      "va": "0x40E3133C",
+      "stock": "f80f1cf8",
+      "kind": "B",
+      "handler": "card_wav_hook_api",
+      "why": "Intercept shutter sound play worker for custom WAV routing"
+    },
+    {
+      "va": "0x40D23C4C",
+      "stock": "ff4302d1",
+      "kind": "B",
+      "handler": "card_wav_hook_pcm",
+      "why": "Substitute custom WAV PCM buffer in native descriptor builder"
+    },
+    {
+      "va": "0x40F9C5CC",
+      "stock": "ff0301d1",
+      "kind": "B",
+      "handler": "card_wav_hook_flags",
+      "why": "Suppress stock flags override while custom WAV route is active"
+    },
+    {
+      "va": "0x40F9CDA0",
+      "stock": "f40f1ef8",
+      "kind": "B",
+      "handler": "card_wav_hook_terminal",
+      "why": "Gate terminal sound producer while custom WAV route is active"
+    },
+    {
+      "va": "0x40F9CC64",
+      "stock": "08f88dd2",
+      "kind": "B",
+      "handler": "card_wav_hook_fast_timer",
+      "why": "Gate fast repeat timer while custom WAV route is active"
+    },
+    {
+      "va": "0x40F9CFA4",
+      "stock": "fe0f1ff8",
+      "kind": "B",
+      "handler": "card_wav_hook_composite",
+      "why": "Arm continuous-burst custom WAV state at composite route entry"
+    },
+    {
+      "va": "0x40F9D06C",
+      "stock": "88028ed2",
+      "kind": "B",
+      "handler": "card_wav_hook_seq_end",
+      "why": "Release burst tail only at deterministic sequence teardown (clears 0xA03BC7014)"
+    },
+    {
+      "va": "0x40E35420",
+      "stock": "f37b42a9",
+      "kind": "B",
+      "handler": "card_wav_hook_notice_sync_end",
+      "why": "Retire callback slot after sync final notice returns"
+    },
+    {
+      "va": "0x40E35590",
+      "stock": "e0030032",
+      "kind": "B",
+      "handler": "card_wav_hook_notice_async_end",
+      "why": "Retire callback slot after async final notice returns"
+    },
+    {
+      "va": "0x40F9D194",
+      "stock": "f37bbfa9",
+      "kind": "B",
+      "handler": "card_wav_done_hook",
+      "why": "Retire Live Photo custom WAV ticket when stock DONE callback runs"
+    },
+    {
+      "va": "0x405A5618",
+      "stock": "c234f997",
+      "kind": "BL",
+      "handler": "mark2_outer_type_text",
+      "why": "Show CUS in Camera sounds Type summary when a custom WAV is selected"
+    },
+    {
+      "va": "0x4032E130",
+      "stock": "098995d2",
+      "kind": "B",
+      "handler": "card_wav_text",
+      "before": "live_ui_menu_text",
+      "why": "Serve card-WAV picker labels (0x0FAE..0x0FC2), chaining other IDs"
+    }
+  ]
+}

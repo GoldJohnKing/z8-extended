@@ -55,7 +55,7 @@ extern "C" {
 #ifndef Z8_FP_F2_HELP_TEXT_ID
 #define Z8_FP_F2_HELP_TEXT_ID     0x1F6Fu /* "?" help text on Page 0x221 Row 119 */
 #endif
-#define Z8_FP_F2_BANK_SET_ID      UINT32_C(0x06001700) /* Custom Settings Bank 0..3 (A..D) */
+#define Z8_FP_F2_BANK_SET_ID      UINT32_C(0x02001613) /* Custom Settings Bank 0..3 (A..D) */
 
 /* Well-known button bit indices inside f2_btn_mask[0..3] */
 #define Z8_FP_F2_BIT_FN1          0u

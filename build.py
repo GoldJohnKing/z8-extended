@@ -60,8 +60,6 @@ def main(argv: list[str] | None = None) -> int:
                     help='Path to a pre-generated relocated NFP v0.5.2 bundle directory (from compat/nfp/relocate_nfp.py)')
     ap.add_argument('--with-spaf', type=Path, default=None,
                     help='Path to an unmodified local checkout of South-Bridge/z8-single-point-subject-detection (v36-lite)')
-    ap.add_argument('--with-wav', type=Path, default=None,
-                    help='Path to an unmodified local checkout of PIPA12344/z8-card-wav (CUSTOM_SOUND WAV shutter)')
 
     ap.add_argument('--stock', type=Path, help='Path to official Nikon Z8 C 3.11 Z_8_0311.bin')
     ap.add_argument('--output-dir', type=Path, help='Output directory for build artifacts')
@@ -109,7 +107,6 @@ def main(argv: list[str] | None = None) -> int:
         disable=args.disable,
         with_nfp=with_nfp,
         with_spaf=bool(args.with_spaf),
-        with_wav=bool(args.with_wav),
         no_xm6=args.no_xm6,
         skip_fontzh=args.skip_fontzh,
         zone_start=args.zone_start,
@@ -155,7 +152,6 @@ def main(argv: list[str] | None = None) -> int:
         with_nfp_repo=args.with_nfp,
         with_nfp_bundle=args.with_nfp_bundle,
         with_spaf_repo=args.with_spaf,
-        with_wav_repo=args.with_wav,
         with_z8ui_repo=args.with_z8ui,
         bird_spaf_gates=args.bird_spaf_gates,
         main_only=args.main_only,

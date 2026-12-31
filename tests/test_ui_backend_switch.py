@@ -53,11 +53,11 @@ class UiBackendSwitchTests(unittest.TestCase):
     def test_lvgl_coexists_with_nfp_spaf_and_wav(self):
         from core.pipeline.resources import areas_for_plan, audit_areas
         for prof in ('full', 'core-no-lut', 'bird-only'):
-            plan = build_plan(profile=prof, ui_backend='lvgl', with_nfp=True, with_spaf=True, with_wav=True)
+            plan = build_plan(profile=prof, ui_backend='lvgl', enable=['card-wav'], with_nfp=True, with_spaf=True)
             self.assertEqual(plan['ui_backend'], 'lvgl')
             self.assertTrue(plan['compat_nfp_enabled'])
             self.assertTrue(plan['compat_spaf_enabled'])
-            self.assertTrue(plan['compat_wav_enabled'])
+            self.assertIn('card-wav', plan['enabled_modules'])
             self.assertTrue(plan['ui_zone_placed'])
             self.assertEqual(audit_areas(areas_for_plan(plan)), [])
 

@@ -871,5 +871,16 @@ while IFS= read -r file; do [[ "$file" == core/ui/root_page.c ]] || PAGES+=("$RO
   "${GC_LD_FLAGS[@]}" -o "$TMPDIR_TESTS/test_lvgl_menu"
 "$TMPDIR_TESTS/test_lvgl_menu"
 
+echo "Host ASan+UBSan: modules/card-wav adapter, burst types A-E, Live Photo hook, relocated IDs and WAV/profile codec (test_card_wav_host.c)"
+"$CC" "${ASAN_FLAGS[@]}" -DCARD_WAV_HOST_TEST=1 \
+  -I"$ROOT/modules/card-wav/src" \
+  "$ROOT/tests/test_card_wav_host.c" \
+  "$ROOT/modules/card-wav/src/adapter.c" \
+  "$ROOT/modules/card-wav/src/picker.c" \
+  "$ROOT/modules/card-wav/src/mark2_import.c" \
+  "$ROOT/modules/card-wav/src/profile.c" \
+  -o "$TMPDIR_TESTS/test_card_wav_host"
+"$TMPDIR_TESTS/test_card_wav_host"
+
 SUITES="$(grep -oE 'test_[a-z0-9_]+\.c"' "${BASH_SOURCE[0]}" | sort -u | wc -l | tr -d ' ')"
 echo "ALL $SUITES HOST C11 ASAN+UBSAN+TSAN TEST SUITES AND THE XM6 BRIDGE TESTS PASSED!"

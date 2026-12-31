@@ -122,9 +122,14 @@ static struct known recognises(struct bird_memory *m, const struct view *v, int 
     k->stands &= bird_turned(s, k->looked, v->ms, &k->root);
     k->looked = v->ms;
     if (k->stands && inside(s, k->root) && mark_seen(m, v, k->root)) {
-        const struct witness here = resembles(m, k->root, AT_REST * (double)k->pitch / k->crop.w, &both), there = resembles(m, k->root, reach, &both);
+        const struct witness here = resembles(m, k->root, AT_REST * (double)k->pitch / k->crop.w, &both);
 
-        k->stands = here.unlike > 0 && here.unlike < MOSTLY && !(there.unlike > 0 && there.unlike * CLEARER < here.unlike);
+        k->stands = here.unlike > 0 && here.unlike < MOSTLY;
+        if (k->stands) {
+            const struct witness there = resembles(m, k->root, reach, &both);
+
+            k->stands = !(there.unlike > 0 && there.unlike * CLEARER < here.unlike);
+        }
         if (k->stands) {
             k->root.x += SETTLES * (here.at.x - k->root.x);
             k->root.y += SETTLES * (here.at.y - k->root.y);

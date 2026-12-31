@@ -2,7 +2,7 @@
 
 This directory contains the source of the SPAF + card-WAV port onto the
 **Z8EX D9 Unified Diag** package (`04.71.d9`).  It applies the external
-`compat/spaf` and `compat/wav` adapters to the unmodified D9 package and
+`compat/spaf` adapter to the unmodified D9 package and
 re-stamps the result.
 
 No upstream data, firmware, models or precomputed byte diffs are checked in.
@@ -72,13 +72,11 @@ The hook chain is:
 ```bash
 # external checkouts (only needed at build time)
 git clone https://github.com/South-Bridge/z8-single-point-subject-detection.git /path/to/z8-single-point
-git clone https://github.com/PIPA12344/z8-card-wav.git /path/to/z8-card-wav
 
 python3 -B compat/d9/compose.py \
   --base /path/to/Z8_0471_d9_Unified_Diag/Z_8_0471.bin \
   --stock /path/to/Z_8_0311.bin \
   --with-spaf /path/to/z8-single-point \
-  --with-wav /path/to/z8-card-wav \
   --llvm-bin /usr/lib/llvm-21/bin \
   --output-dir build/z8-d9-spaf-wav \
   --patch-json build/z8-d9-spaf-wav/d9_spaf_wav_patch.json

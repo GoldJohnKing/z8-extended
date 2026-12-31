@@ -31,8 +31,8 @@ Follow https://github.com/YCX81/z8-extended/blob/main/docs/ai-build-prompt.md us
 - **Public Release Hygiene (Zero USB Hooks by Default)**: All lab HIL, USB Bulk write (`0x95E4` / `0x95E5`), `AFY1` telemetry, Core 2 timing, and `usb_unblock` hooks have been completely stripped. `modules/usb-diag` (strictly read-only `0x95E0..0x95E3`) is **optional and default OFF** (links a zero-overhead stub with **0 USB PTP ROM hooks**); opt in explicitly with `--enable usb-diag`.
 - **Non-Fork External `NikonFirmwarePatch v0.5.2` Compatibility (`compat/nfp/`)**: Zero upstream `NikonFirmwarePatch` files are vendored or forked here. Pass `--with-nfp /path/to/NikonFirmwarePatch` to dynamically relocate unmodified upstream [`XinmiaoZhao/NikonFirmwarePatch`](https://github.com/XinmiaoZhao/NikonFirmwarePatch) **`v0.5.2`** (`b01d1a6`) strictly below `0x40B50000` (keeping `.fp_f2_menu` at `0x40B6B000..0x40B70000` so NFP `precapture` + `FAIL_PAGE` remain untouched, cleanly omitting `About NFP` so Setup Menu Row 0 stays intact, and chaining all 6 shared hook sites cleanly).
 - **Optional Single-Point AF Compatibility (`compat/spaf/`)**: An external adapter for South-Bridge `z8-single-point-subject-detection` `v36-lite` (GPL-3.0). Pass `--with-spaf /path/to/checkout` to read the unmodified external `data/` at build time and relocate the 1,552 B core + 7,600 B arena into the registered alias-free `spaf_core` bank (`0x40948000..0x4094B000`), dynamically chain `live_ui_menu_text` and NFP Q3 hooks, and gate the runtime entries on safe bypass. No prebuilt binary diff is stored. See [`compat/spaf/README.md`](compat/spaf/README.md). Experimental; not real-camera validated on z8-extended yet.
-- **Optional Card WAV Shutter Sound (`compat/wav/`)**: An external adapter for [PIPA12344/z8-card-wav](https://github.com/PIPA12344/z8-card-wav) (GPL-3.0). Pass `--with-wav /path/to/checkout` to run the upstream builder at build time (a temporary copy is source-patched for the z8x Live Photo audio-source fix), restore the stock `0x4032E130` preimage, chain the card-WAV label hook to the build's menu-text handler, and pack the grown EG into a valid package. Live Photo custom WAV is capped at ~1.365 s; normal photos play the full WAV. See [`compat/wav/README.md`](compat/wav/README.md). Off by default; Live Photo custom WAV is real-camera validated on D6 and D9.
-- **Optional D9 SPAF + WAV Composition (`compat/d9/`)**: Reproducible composition of `compat/spaf` + `compat/wav` onto the Z8EX D9 Unified Diag package (`04.71.d9`). D9 usb-diag `hil_lab` occupies `0x40ADD000..0x40AE6000`, so SPAF is relocated to the verified executable 12 KiB code-region bank `0x409aa000..0x409ad000` (core `0x409aa000`, arena `0x409ab000`, shim `0x409acdd0`, gates `0x409ace00/0x409ace70/0x409acf00`); card-WAV appends at `0x44F6C000`; title id `0x0C41` -> `0x0FAD`; D9 live menu-text handler `0x401ED66C`. See [`compat/d9/README.md`](compat/d9/README.md).
+- **Optional Card WAV Shutter Sound (`modules/card-wav/`)**: Built-in optional module (`--enable card-wav`, default OFF) based on [PIPA12344/z8-card-wav](https://github.com/PIPA12344/z8-card-wav) and `s3lemming/z9-firmware-patch` (`GPL-3.0-only`). Loads custom 48 kHz stereo 16-bit PCM WAV shutter sounds from `CUSTOM_SOUND/*.WAV` via Setup → Camera sounds → Type → `Load WAV from card`. Includes continuous-burst fixes for shutter sound types A–E (sequence teardown tail release at `0x40F9D06C`), Live Photo custom WAV playback (capped at 1.365 s), and relocated string IDs (`0x0FAE..0x0FC2`) compatible with NFP and SPAF. Placed inside the fixed-size feature zone with zero ROM growth (standard `Z8Package`).
+- **Optional D9 SPAF Composition (`compat/d9/`)**: Reproducible composition of `compat/spaf` onto the Z8EX D9 Unified Diag package (`04.71.d9`). D9 usb-diag `hil_lab` occupies `0x40ADD000..0x40AE6000`, so SPAF is relocated to the verified executable 12 KiB code-region bank `0x409aa000..0x409ad000` (core `0x409aa000`, arena `0x409ab000`, shim `0x409acdd0`, gates `0x409ace00/0x409ace70/0x409acf00`); title id `0x0C41` -> `0x0FAD`; D9 live menu-text handler `0x401ED66C`. See [`compat/d9/README.md`](compat/d9/README.md).
 - **Zero Cross-Repo Build Dependencies**: Includes a pure Python-stdlib `.bin` container codec (`core/package/z8_package.py`), native macOS SwiftUI packager (`compat/nfp/macos/`), and self-contained C64/Portrait tooling — builds completely standalone from this repository.
 
 ### Companion Repositories
@@ -75,8 +75,8 @@ For full step-by-step operating instructions, menu row maps, hotkeys, and troubl
 | **`modules/usb-diag`** | **Optional (Default OFF)** | Strictly read-only USB PTP telemetry (`0x95E0..0x95E3` only; zero write/HIL opcodes) + host probe [`z8_nf_probe.py`](modules/usb-diag/host/z8_nf_probe.py). Default builds install **0 USB PTP ROM hooks**; opt in via `--enable usb-diag`. |
 | **`compat/nfp`** | **Optional (External)** | Non-fork external relocator for upstream [`XinmiaoZhao/NikonFirmwarePatch`](https://github.com/XinmiaoZhao/NikonFirmwarePatch) **`v0.5.2`** (`b01d1a6`): Open-Gate 8.3K/4.1K 3:2 N-RAW, S-Log3/Log3G10, SDR HEIF (+ in-camera HEIF retouch & movie badges), 4:3/2.39:1/65:24 crops (+ Uncropped RAW FX, HLG develop, live overlay, shoot marks, retouch trim, C120 trim), Pixel Shift merge, C15/C30 RAW Pre-Capture. |
 | **`compat/spaf`** | **Optional (External adapter)** | `--with-spaf` external adapter for South-Bridge single-point AF subject detection (`v36-lite`): dynamically relocates core/arena into the registered alias-free `spaf_core` bank, chains the current menu text handler and NFP Q3 hook, migrates the title id to `0xFAD`, gates runtime entries on safe bypass, and adds photo Single-point detection box + AF point coexistence, the native `Active subject detection options` menu and persistent masks. See [`compat/spaf/README.md`](compat/spaf/README.md). |
-| **`compat/wav`** | **Optional (External adapter)** | `--with-wav` external adapter for PIPA12344/z8-card-wav: `Load WAV from card` in Camera sounds → Type, up to 20 WAVs from `CUSTOM_SOUND/`, CUS display/M2SND persistence, original A–E retained; re-chains menu text and packs the grown (~48 KiB) EG. See [`compat/wav/README.md`](compat/wav/README.md). |
-| **`compat/d9`** | **Optional (External composition)** | `--with-spaf` + `--with-wav` composition for the D9 Unified Diag package: relocates SPAF to `0x409aa000..0x409ad000` (usb-diag blocks `0x40ADD000`), appends card-WAV at `0x44F6C000`, chains the D9 text handler, migrates title id `0x0C41` -> `0x0FAD`, supports grown EG + precomputed patch JSON. See [`compat/d9/README.md`](compat/d9/README.md). |
+| **`modules/card-wav`** | **Optional (Default OFF)** | Built-in custom WAV shutter sound (`--enable card-wav`): `Load WAV from card` in Camera sounds → Type, up to 20 WAVs from `CUSTOM_SOUND/`, CUS display/M2SND persistence, original A–E retained; includes burst fixes for types A–E, Live Photo custom WAV playback (1.365 s max), and NFP/SPAF-safe string IDs (`0x0FAE..0x0FC2`) inside the fixed-size feature zone. |
+| **`compat/d9`** | **Optional (External composition)** | `--with-spaf` composition for the D9 Unified Diag package: relocates SPAF to `0x409aa000..0x409ad000` (usb-diag blocks `0x40ADD000`), chains the D9 text handler, migrates title id `0x0C41` -> `0x0FAD`, supports precomputed patch JSON. See [`compat/d9/README.md`](compat/d9/README.md). |
 
 ---
 
@@ -178,23 +178,20 @@ python3 -B compat/nfp/packager.py --patch \
 # Verify built container (CRC-16, outer SHA-1, stock non-MAIN integrity, identity, build_id)
 python3 -B compat/nfp/packager.py --verify build/z8-extended-plus-nfp/Z_8_0471.bin
 
-# E. Optional card CUSTOM_SOUND WAV shutter sound adapter (external checkout)
-git clone https://github.com/PIPA12344/z8-card-wav.git /tmp/z8-card-wav
+# E. Optional built-in card CUSTOM_SOUND WAV shutter sound (fixed-size package)
 python3 -B build.py \
   --stock /path/to/Z_8_0311.bin \
   --output-dir build/z8-extended-wav \
-  --profile full --with-wav /tmp/z8-card-wav \
+  --profile full --enable card-wav \
   --version 04.71 --tag p3
 
-# F. Optional D9 package composition (SPAF + card WAV; external checkouts)
+# F. Optional D9 package composition (SPAF; external checkout)
 python3 -B compat/d9/compose.py \
   --base /path/to/Z8_0471_d9_Unified_Diag/Z_8_0471.bin \
   --stock /path/to/Z_8_0311.bin \
   --with-spaf /tmp/z8-single-point \
-  --with-wav /tmp/z8-card-wav \
-  --llvm-bin /usr/lib/llvm-21/bin \
-  --output-dir build/z8-d9-spaf-wav \
-  --patch-json build/z8-d9-spaf-wav/d9_spaf_wav_patch.json
+  --output-dir build/z8-d9-spaf \
+  --patch-json build/z8-d9-spaf/d9_spaf_patch.json
 ```
 
 ### 3. Native macOS GUI App Packager (`macOS 14+`)
@@ -264,6 +261,6 @@ The project code is licensed under **`GPL-3.0-only`** (see [LICENSE](LICENSE) an
 - Noto Sans SC is distributed under the [SIL Open Font License 1.1](third_party/noto-sans-sc/OFL.txt).
 - `core/layer0/` and `modules/lut-3d/` adapt PIPA's `GPL-3.0-only` LUT preview & `.cube` grading modules (`Fenestra-Z8-C311-source`) for static Pure-EL1 integration.
 - `compat/spaf/` provides a GPL-3.0 compatibility overlay for South-Bridge [`z8-single-point-subject-detection`](https://github.com/South-Bridge/z8-single-point-subject-detection) `v36-lite`; the original data/feature is GPL-3.0 and is not part of the default module profile.
-- `compat/wav/` provides an external adapter for [PIPA12344/z8-card-wav](https://github.com/PIPA12344/z8-card-wav) (`GPL-3.0-only`, derived from `s3lemming/z9-firmware-patch`); no upstream source or binary is included.
-- `compat/d9/` contains the D9 SPAF+WAV composition recipe (no firmware or upstream data); addresses and hashes are in [`compat/d9/profile.py`](compat/d9/profile.py).
+- `modules/card-wav/` integrates [PIPA12344/z8-card-wav](https://github.com/PIPA12344/z8-card-wav) (`GPL-3.0-only`, derived from `s3lemming/z9-firmware-patch`) as an optional built-in module (`--enable card-wav`); attribution is in [`modules/card-wav/NOTICE.md`](modules/card-wav/NOTICE.md).
+- `compat/d9/` contains the D9 SPAF composition recipe (no firmware or upstream data); addresses and hashes are in [`compat/d9/profile.py`](compat/d9/profile.py).
 - `compat/nfp/` provides an external non-fork compatibility layer for upstream [`XinmiaoZhao/NikonFirmwarePatch`](https://github.com/XinmiaoZhao/NikonFirmwarePatch) (`v0.5.2`, `GPL-3.0-only`) without vendoring any upstream files.

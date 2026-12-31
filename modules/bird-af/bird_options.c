@@ -8,7 +8,7 @@
 #include "z8_p0_ux_bridge.h"
 #include "fp_f2_ui.h"
 
-enum { PHOTO_SUBJECT = 0x0600069A, BANK = 0x06001700 };
+enum { PHOTO_SUBJECT = 0x0600069A };
 enum { LIMITER = 0x0400231E, LIMITER_THERE = 0x04002D3A, LENS_IS = 0x04002D18, LIMITS_LENS = 0x7B00, LIMIT_NEAR = 0x7B01, LIMIT_FAR = 0x7B02, HAS_NEAR = 0x7B05, HAS_FAR = 0x7B06, FTZ = 3, F_LENS = 0xFFFF };
 enum { VR_MODE = 0x0700067B, VR_STAYS = 300 };
 enum { LIVE_VIEW_PAGE = 0x5D7, VIEW_KIND = 0x54, VIEW_STATE = 0xD0, VIEW_OF_PHOTOS = 3, VIEW_SHOWN = 1 };
@@ -151,7 +151,7 @@ static void obey_vr(void)
 static void reads_keys(void)
 {
     volatile struct bird_anchor *a = bird_anchor();
-    const uint32_t bank = read(BANK);
+    const uint32_t bank = read(Z8_FP_F2_BANK_SET_ID);
 
     for (uint32_t i = 0; i < Z8_BIRD_BUTTONS; i++) {
         const uint32_t key = z8_nf_is_safe_bypass() ? Z8_BIRD_KEY_NONE : z8_bird_key((const struct z8_bird_options *)&a->options, bank, i);

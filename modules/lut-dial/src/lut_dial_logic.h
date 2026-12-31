@@ -7,7 +7,7 @@
 
 #define DIAL_VIEW   11u          /* the stock dial shows at most so many names, from a list of 11 pointers */
 #define DIAL_LABEL  12u
-#define DIAL_BANKS  4u           /* Photo shooting menu banks A to D each have their own f1 tiles */
+#define DIAL_BANKS  4u           /* custom settings banks A to D each have their own f1 tiles */
 #define DIAL_TILES  12u
 #define DIAL_VALUES 8u           /* settings in the file: two per bank, six tiles in each */
 

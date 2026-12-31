@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Compose SPAF + card WAV (or either one) onto a Z8EX D9 package.
+"""Compose SPAF onto a Z8EX D9 package.
 
-This is the source form of the D9 04.71.d9 -> SPAF+WAV port.  It reads the
-unmodified external South-Bridge single-point-AF and PIPA12344/z8-card-wav
-checkouts at build time; neither upstream project nor any firmware is vendored.
+This is the source form of the D9 04.71.d9 -> SPAF port.  It reads the
+unmodified external South-Bridge single-point-AF checkout at build time;
+neither upstream project nor any firmware is vendored.  Card WAV shutter sound
+is now a built-in optional module (build.py --enable card-wav).
 
 Addresses used by the D9 composition (see profile.py):
   - default SPAF bank 0x40ADD000..0x40AE0000 is occupied by D9 usb-diag hil_lab
@@ -15,8 +16,6 @@ Addresses used by the D9 composition (see profile.py):
     0x41324000..0x41327000 failed because relocate_spaf did not re-encode
     external PC-relative calls after moving the units; _relocate_unit now
     re-encodes every B/BL/B.cond/ADR/ADRP against the new PC;
-  - card-WAV appends its adapter at 0x44F6C000 and grows the EG from
-    81,807,711 to 81,856,247 bytes;
   - the SPAF text hook chains to the D9 live menu-text handler (normally
     0x401ED66C, decoded dynamically from 0x4032E130);
   - SPAF title message id 3137/0x0C41 is moved to 0x0FAD.
@@ -40,7 +39,6 @@ if str(REPO_ROOT) not in sys.path:
 
 from compat.d9 import profile  # noqa: E402
 from compat.spaf import relocate_spaf  # noqa: E402
-from compat.wav import relocate_wav  # noqa: E402
 from core.package.z8_package import (  # noqa: E402
     BUILD_ID_OFF,
     CODE_VERSION_OFF,
@@ -117,28 +115,13 @@ def _make_patch(base_main: bytes, target_main: bytes, name: str) -> dict:
 
 def compose(base_pkg: Z8Package, stock_pkg: Z8Package, *,
             spaf_repo: Path | None,
-            wav_repo: Path | None,
-            llvm_bin: str,
             version: str,
             tag: str,
             spaf_bank: tuple[int, int] = (profile.D9_SPAF_BANK_LO, profile.D9_SPAF_BANK_HI),
-            apply_spaf: bool = True,
-            apply_wav: bool = True) -> tuple[bytes, bytes, dict]:
+            apply_spaf: bool = True) -> tuple[bytes, bytes, dict]:
     """Return (packet, final_main, report)."""
     base_main = base_pkg.main
-    if apply_wav:
-        if wav_repo is None:
-            raise ValueError('apply_wav requires --with-wav')
-        if not llvm_bin:
-            raise ValueError('apply_wav requires --llvm-bin or Z8_LLVM_BIN')
-        eg_grown, wav_report = relocate_wav.apply_wav(
-            bytearray(base_main), stock_pkg.eg, wav_repo, llvm_bin)
-        main = bytearray(eg_grown[:-2])
-        grown = True
-    else:
-        wav_report = None
-        main = bytearray(base_main)
-        grown = False
+    main = bytearray(base_main)
 
     spaf_report = None
     if apply_spaf:
@@ -221,27 +204,20 @@ def compose(base_pkg: Z8Package, stock_pkg: Z8Package, *,
             'spaf_title_id': f'0x{profile.SPAF_TITLE_ID_OLD:04x}->0x{profile.SPAF_TITLE_ID_NEW:04x}',
             'spaf_text_hook': f'0x{profile.SPAF_TEXT_HOOK_VA:08x}',
             'spaf_live_text_handler': f'0x{profile.D9_TEXT_HANDLER_VA:08x}',
-            'wav_append_va': f'0x{profile.D9_WAV_APPEND_VA:08x}',
-            'wav_label_va': f'0x{profile.D9_WAV_LABEL_VA:08x}',
+
         },
     }
     return packet, bytes(main), report
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description='Compose SPAF + card WAV onto a Z8EX D9 package')
+    ap = argparse.ArgumentParser(description='Compose SPAF onto a Z8EX D9 package')
     ap.add_argument('--base', required=True, type=Path, help='D9 original Z_8_0471.bin package')
     ap.add_argument('--stock', required=True, type=Path, help='official Z_8_0311.bin')
     ap.add_argument('--with-spaf', type=Path, default=None,
                     help='unmodified South-Bridge/z8-single-point-subject-detection checkout')
-    ap.add_argument('--with-wav', type=Path, default=None,
-                    help='unmodified PIPA12344/z8-card-wav checkout')
-    ap.add_argument('--no-spaf', action='store_true')
-    ap.add_argument('--no-wav', action='store_true')
     ap.add_argument('--version', default='04.52')
     ap.add_argument('--tag', default='d9')
-    ap.add_argument('--llvm-bin', default=None,
-                    help='LLVM bin directory (needed with --with-wav; default Z8_LLVM_BIN or clang on PATH)')
     ap.add_argument('--spaf-bank-lo', type=lambda s: int(s, 0), default=profile.D9_SPAF_BANK_LO,
                     help=f'SPAF relocated bank low address (default D9: {profile.D9_SPAF_BANK_LO:#x})')
     ap.add_argument('--spaf-bank-hi', type=lambda s: int(s, 0), default=profile.D9_SPAF_BANK_HI,
@@ -251,14 +227,9 @@ def main() -> int:
                     help='optional precomputed D9-feature-diff/v1 patch output for packaging tools')
     args = ap.parse_args()
 
-    apply_spaf = not args.no_spaf
-    apply_wav = not args.no_wav
-    if not apply_spaf and not apply_wav:
-        raise SystemExit('at least one of SPAF and WAV must be enabled')
-    if apply_spaf and args.with_spaf is None:
+    apply_spaf = True
+    if args.with_spaf is None:
         raise SystemExit('SPAF enabled: provide --with-spaf <external checkout>')
-    if apply_wav and args.with_wav is None:
-        raise SystemExit('WAV enabled: provide --with-wav <external checkout>')
 
     base_raw = args.base.read_bytes()
     if sha256(base_raw) != profile.D9_BASE_PACKAGE_SHA256:
@@ -266,17 +237,13 @@ def main() -> int:
     base_pkg = Z8Package(base_raw, verify_fixed_hashes=False)
     stock_pkg = Z8Package(args.stock.read_bytes(), verify_fixed_hashes=False)
 
-    llvm_bin = args.llvm_bin if args.llvm_bin is not None else _default_llvm_bin()
     packet, main, report = compose(
         base_pkg, stock_pkg,
         spaf_repo=args.with_spaf,
-        wav_repo=args.with_wav,
-        llvm_bin=llvm_bin,
         version=args.version,
         tag=args.tag,
         spaf_bank=(args.spaf_bank_lo, args.spaf_bank_hi),
         apply_spaf=apply_spaf,
-        apply_wav=apply_wav,
     )
 
     out = args.output_dir

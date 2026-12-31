@@ -258,7 +258,7 @@ static int looks(struct step *n, struct bird_lens *l, uintptr_t in)
     n->now = (int32_t)bird_ms();
     n->newest = STOCK(LENS_NEWEST, 0);
     n->steps = word(me + 0x20);
-    n->pressed = l->run != l->target.run || (uint32_t)(n->ms - l->t) > NEW_PRESS;
+    n->pressed = l->run != l->target.run || mag(n->ms - l->t) > NEW_PRESS;
     n->rough = word(me + 0x14) == 1;
     range = word(camera + HIGHEST) - word(camera + LOWEST);
     n->zoomed = mag(range - l->range) * ZOOMED > l->range;
@@ -559,7 +559,7 @@ static int follows(const struct step *n, struct bird_memory *m, const struct bir
     if (l->fresh && !l->lost && f->started && l->target.disk < BLURRED && mag(f->is.x - l->at) <= l->within)
         l->had = imax(l->had, (int32_t)l->sharp.ms);
     if (f->started && f->met == n->ms) {
-        const double way = bird_walks(f, l->followed && !turned ? n->since / 1000 : 0), goes = clip(f->is.x - l->met_at, -way, way);
+        const double way = bird_walks(f, l->followed && !turned ? mag(n->since) / 1000 : 0), goes = clip(f->is.x - l->met_at, -way, way);
 
         bird_sharp_goes(&l->sharp, goes);
         l->met_at = way > 0 ? l->met_at + goes : f->is.x;

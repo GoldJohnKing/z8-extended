@@ -426,9 +426,14 @@ class SelectionTests(unittest.TestCase):
                     self.assertEqual(features.generate_c(modules, MANIFESTS, ICONS).count('*/ {'), len(set(modules) - {'burst-precapture'}))
 
     def test_every_hook_is_written_and_guarded(self):
-        plan = build_plan(with_nfp=True, enable=['burst-precapture', 'dx-fx-sim', 'gyroflow'])
+        plan = build_plan(with_nfp=True, enable=['burst-precapture', 'dx-fx-sim', 'gyroflow', 'card-wav'])
         self.assertEqual(set(plan['zone_modules']), set(MANIFESTS))
-        listed = [(m, h) for m in MANIFESTS for h in MANIFESTS[m]['hooks']]
+        # Shared (before) sites install only the head handler in ROM; the rest chain via <handler>_next.
+        shared = zone.shared_hooks(plan['zone_modules'], MANIFESTS)
+        listed = [
+            *((m, h) for m in plan['zone_modules'] for h in MANIFESTS[m]['hooks'] if 'before' not in h),
+            *(chain[0] for chain in shared.values()),
+        ]
         image = bytearray(max(int(h['va'], 16) for _, h in listed) + 8 - BASE)
         for _, h in listed:
             stock = bytes.fromhex(h['stock'])

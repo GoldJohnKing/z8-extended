@@ -18,7 +18,7 @@ MAX_VALUES, MAX_ROWS, MAX_ROOT_ROWS = 16, 13, 4
 # The menu draws at most 62 characters in a row and 40 in a line of help.
 ROW_CHARS, HELP_LINE = 62, 40
 # Written on the card by other code, without the digit at the end.
-RESERVED_FILES = {'FLMSIM', 'FLMREC', 'FXLUT', 'FXPHOTO', 'SLTCARD', 'SCSEL', 'PORT', 'PORTRAI', 'SQ', 'FACECFG', 'AFOPT'}
+RESERVED_FILES = {'FLMSIM', 'FLMREC', 'FXLUT', 'FXPHOTO', 'SLTCARD', 'SCSEL', 'PORT', 'PORTRAI', 'SQ', 'FACECFG', 'AFOPT', 'M2SND'}
 OFF_ON = [{'en': 'Off', 'sc': '关闭', 'tc': '關閉', 'ja': 'OFF'}, {'en': 'On', 'sc': '开启', 'tc': '開啟', 'ja': 'ON'}]
 STOCK_CUSTOM = [{'en': 'Stock', 'sc': '原厂', 'tc': '原廠', 'ja': '純正'}, {'en': 'Custom', 'sc': '自定义', 'tc': '自訂', 'ja': 'カスタム'}]
 # IDs of the stock resource tables that nothing else uses.

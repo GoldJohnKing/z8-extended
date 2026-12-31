@@ -248,7 +248,7 @@ static inline int z8_nf_is_safe_bypass(void) {
 
 typedef struct {
     uint32_t magic;            /* +0x00: 'FPF2' (0x32465046)                          */
-    uint32_t active_bank;      /* +0x04: Nikon Custom Settings Bank 0..3 (0x06001700) */
+    uint32_t active_bank;      /* +0x04: Nikon Custom Settings Bank 0..3 (0x02001613) */
     uint32_t f2_btn_mask[4];   /* +0x08..+0x17: Per-bank A/B/C/D 16-bit button masks  */
     uint32_t sync_count;       /* +0x18: Diagnostic counter of NVRAM syncs            */
     uint32_t heal_count;       /* +0x1C: Diagnostic counter of self-healed bits       */

@@ -190,8 +190,17 @@ __attribute__((noinline)) uint32_t live_shutter_volume(uint32_t change,uint32_t 
  fault:r->shutter.outer[2]=1;r->shutter.errors++;
  out:FN(0x40d2c794,void(*)(void*))(lock);return ok;
 }
+#ifndef LIVE_HOST_TEST
+extern uint32_t card_wav_live_buffer_hook(void *p);
+#endif
+int live_shutter_is_wanted(void){
+ return wanted(runtime());
+}
 SH uint32_t live_shutter_buffer(void*p){
  struct live_runtime*r=runtime();if(!r||r->shutter.wake_cancel!=2)return FN(0x40e33838,uint32_t(*)(void*))(p);
+#ifndef LIVE_HOST_TEST
+ card_wav_live_buffer_hook(p);
+#endif
  struct live_shutter_z8*s=&r->shutter;uint32_t*q=(void*)s->params;uintptr_t a=(uintptr_t)p;
  if(LOAD(&s->wake_generation)&SETUP)return 0;
  q[0]=q[1]=0;s->params[1]=ptr(a);q[4]=word(a+8);q[5]=word(a+12);q[6]=word(a+16);

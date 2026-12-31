@@ -45,8 +45,8 @@ class D9ComposeTests(unittest.TestCase):
 
     def test_compose_cli_has_addresses_and_options(self):
         src = (D9 / 'compose.py').read_text(encoding='utf-8')
-        for needle in ('--with-spaf', '--with-wav', '--patch-json', '--base', '--stock',
-                       '0x409AA000', '0x44F6C000', '0x401ED66C', 'scan_physical_aliases_dual'):
+        for needle in ('--with-spaf', '--patch-json', '--base', '--stock',
+                       '0x409AA000', '0x401ED66C', 'scan_physical_aliases_dual'):
             self.assertIn(needle, src)
         self.assertIn('D9_BASE_PACKAGE_SHA256', (D9 / 'compose.py').read_text(encoding='utf-8'))
 

@@ -1062,9 +1062,17 @@ static void starts_over(struct bird_focus *f, double d, double errs)
     unsaid(f);
 }
 
+static void goes_back(struct bird_focus *f, double h)
+{
+    for (int j = 0; j < BIRD_WAYS; j++)
+        f->way[j].x -= f->way[j].v * h;
+    f->is.x -= f->is.v * h;
+    f->other.x -= f->doubts ? f->other.v * h : 0;
+}
+
 int bird_follow(struct bird_focus *f, double ms, double sent, const struct bird_read *read, struct bird_reach reach, double *out)
 {
-    const double h = max2((ms - f->t) / 1000, 0), d = read->d / 256.;
+    const double since = (ms - f->t) / 1000, h = max2(since, 0), d = read->d / 256.;
     const int ok = read->d != BIRD_INVALID;
     double n, beyond, gate, least;
     int what, cover, near, alone, turned = 0;
@@ -1087,6 +1095,8 @@ int bird_follow(struct bird_focus *f, double ms, double sent, const struct bird_
         return ok && f->young < YOUNG;
     }
     f->flew = f->flies ? ms : f->flew;
+    if (since < 0)
+        goes_back(f, -since);
     forecast(f, h);
     if (f->doubts)
         goes(f, &f->other, h, f->as.swing);

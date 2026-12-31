@@ -5,7 +5,7 @@
 #include "lut_dial.h"
 
 #define GET(id) CALL(0x403EC398, uint32_t, uint32_t)(id)
-#define SETTING_BANK   0x06001700u
+#define SETTING_BANK   0x02001613u   /* custom settings bank, 0 to 3 for A to D */
 #define SETTING_TILE   0x1739u   /* function of the first tile of f1, in the bank that is in use */
 #define FUNCTION_NONE  38u
 

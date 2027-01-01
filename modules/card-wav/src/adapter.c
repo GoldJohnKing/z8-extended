@@ -16,6 +16,9 @@
 #define BYTES 288000u
 #define SLOTS 64u
 #define LIVE_PCM_LIMIT 262140u /* 65535 four-byte frames (~1.365 s at 48 kHz stereo 16-bit) */
+#define BOOT_CXX_LOOP 1u
+#define BOOT_CBURST_PULSE 2u
+#define ARMED_CBURST_PULSE 5u
 /* Loop-burst (CH / Cxx) repeat kinds, one per shutter-sound type A-E.
  * The native dispatcher 0x40F9CE60 gates this exact set with the bit mask
  * 0x2222040 (movz #0x2040 / movk #0x222 at 0x40F9CEAC); kinds 13/17/21/25
@@ -134,16 +137,17 @@ void m2_notice_slot(uint32_t slot,uint32_t code,const void *data) {
  if(p->notice)p->notice(code,data);
 #endif
  if(code==0x4102005u && p->current==slot+1){
-  if(s->bootstrap==1u){
+  if(s->bootstrap==BOOT_CXX_LOOP){
    uint32_t cbf=__atomic_load_n(&p->cburst_full,__ATOMIC_ACQUIRE);
    uint32_t rel=__atomic_load_n(&p->cxx_release,__ATOMIC_ACQUIRE);
    if(rel && !w[1] && !NATIVE_U8(0xa03bc7009ULL) && !NATIVE_U32(0xa03bc7010ULL)){
     if(p->cxx_tail_bytes){p->cxx_tail_pending=1;cxx_tail_request();}
     else{p->cxx_enabled=0;p->route=0;}
-   }else if(cbf){
+   }else{
     p->cxx_enabled=0;p->cxx_tail_pending=0;p->route=0;
-   }else{p->cxx_enabled=0;p->cxx_tail_pending=0;p->route=0;if(!rel)p->errors++;}
-  }else if(s->bootstrap==2u){
+    if(!rel && !cbf)p->errors++;
+   }
+  }else if(s->bootstrap==BOOT_CBURST_PULSE){
    p->route=0;
   }else if(p->cxx_tail_active){p->cxx_tail_active=0;p->cxx_enabled=0;p->route=0;}
  }
@@ -208,7 +212,7 @@ uint32_t m2_api(uint64_t *args) {
   live=!p->cxx_enabled&&!p->cxx_tail_pending&&!p->cxx_tail_active&&!cburst_pulse&&z8_media_live_shutter_is_wanted();
   uint32_t bytes=p->pcm_bytes;
   if(tail_req){p->cxx_tail_pending=0;p->cxx_tail_active=1;bytes=p->cxx_tail_bytes;p->cxx_tail_requests++;}
-  else if(cburst_pulse){s->bootstrap=2u;p->armed=5u;bytes=cburst_pulse_bytes(p);}
+  else if(cburst_pulse){s->bootstrap=BOOT_CBURST_PULSE;p->armed=ARMED_CBURST_PULSE;bytes=cburst_pulse_bytes(p);}
   if(live){
    /* Live Photo dispatch only takes over a one-segment request.  Keep
     * the frame count in that native shape and cap the custom PCM at
@@ -241,8 +245,8 @@ void m2_pcm(uint64_t *args) {
   } else p->errors++;
   return;
  }
- if(!p->active || (p->armed!=1 && p->armed!=5) || args[1]!=(p->kind?4800u:9600u))return;
- if(p->armed==5){
+ if(!p->active || (p->armed!=1 && p->armed!=ARMED_CBURST_PULSE) || args[1]!=(p->kind?4800u:9600u))return;
+ if(p->armed==ARMED_CBURST_PULSE){
   uint32_t bytes=cburst_pulse_bytes(p);
   p->armed=2;args[0]=(uintptr_t)p->pcm;args[2]=1u;args[1]=bytes;p->pcm_hooks++;
   return;
@@ -270,6 +274,8 @@ uint32_t m2_flags(uint32_t flags) {
 }
 uint32_t m2_terminal(uintptr_t caller){
  if(z8_system_state()!=Z8_SYSTEM_READY)return 0u;
+ /* 0x40F80EAC (->0x40F80EB0) starts Cxx continuous sound immediately;
+  * 0x40F80BFC (->0x40F80C00) is its SOUND_LATE-deferred counterpart. */
  if(caller==0x40f80eb0u || caller==0x40f80c00u){m2_composite();return 0;}
  if(P->route){P->tail++;return 1;}return 0;
 }

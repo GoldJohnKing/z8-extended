@@ -11,7 +11,7 @@ from pathlib import Path
 
 from core.pipeline.builder import required_paths_for_plan
 from core.pipeline.registry import build_plan, load_registry
-from core.pipeline.zone import check_manifest, load_manifests
+from core.pipeline.zone import absent_source, check_manifest, load_manifests
 
 ROOT = Path(__file__).resolve().parents[1]
 MOD = ROOT / 'modules' / 'card-wav'
@@ -72,9 +72,12 @@ class CardWavModuleTests(unittest.TestCase):
         self.assertEqual(manifest['absent']['card_wav_cburst_notify'], 0)
 
     def test_build_plan_default_off_and_opt_in_with_nfp_spaf(self):
-        plain = build_plan(profile='full')
-        self.assertNotIn('card-wav', plain['enabled_modules'])
-        self.assertNotIn('card-wav', plain['zone_modules'])
+        for prof in ('core', 'full'):
+            plain = build_plan(profile=prof)
+            self.assertNotIn('card-wav', plain['enabled_modules'])
+            self.assertNotIn('card-wav', plain['zone_modules'])
+            self.assertNotIn('c-burst', plain['zone_modules'])
+        self.assertIn('card_wav_cburst_notify:', absent_source([], self.manifests))
 
         enabled = build_plan(profile='full', enable=['card-wav'], with_nfp=True, with_spaf=True)
         self.assertIn('card-wav', enabled['enabled_modules'])

@@ -621,8 +621,44 @@ static void test_cburst_full_buffer_short_pulse_and_reburst(void) {
     m2_seq_end();
     card_wav_test_get_state(&route, &active, &errors, &cxx_en, &cbf);
     assert(route == 0u && active == 0u && errors == errors0 && cxx_en == 0u && cbf == 0u);
-    /* Rebind full buffer for any later tests */
+    /* Rebind full buffer and exercise SLOTS (64) wraparound: a recycled BOOT_CBURST_PULSE
+     * slot reused by a normal single shot S must reset s->bootstrap to 0 and keep route==1. */
     assert(m2_bind_file(g_pcm_buf, 280128u, 4u) == 0);
+    card_wav_cburst_notify(1u);
+    uint32_t wrapped_pulse_slot = 0u;
+    for (unsigned n = 0; n < 70u; n++) {
+        memset(args, 0, sizeof args);
+        args[0] = 1u;
+        args[1] = 1u;
+        args[3] = 0x40f9d194u;
+        args[8] = 0x40e31308u;
+        assert(m2_api(args) == 0u);
+        assert(args[1] == 1u);
+        wrapped_pulse_slot = find_slot((uintptr_t)args[3]);
+        uint64_t pcm_wrap[4] = { 0x6666u, 4800u, 1u, 0u };
+        m2_pcm(pcm_wrap);
+        assert(pcm_wrap[2] == 1u && pcm_wrap[1] == 7680u);
+        complete_slot(wrapped_pulse_slot, 1u);
+    }
+    card_wav_cburst_notify(0u);
+    m2_seq_end();
+    /* Next single shot S reuses a retired BOOT_CBURST_PULSE slot (slot 0) */
+    memset(args, 0, sizeof args);
+    args[0] = 1u;
+    args[1] = 1u;
+    args[3] = 0x40f9d194u;
+    args[8] = 0x40e31308u;
+    assert(m2_api(args) == 0u);
+    assert(args[1] == 2u);
+    uint32_t reused_slot = find_slot((uintptr_t)args[3]);
+    assert(reused_slot == 0u);
+    uint64_t pcm_reused[4] = { 0x7777u, 4800u, 1u, 0u };
+    m2_pcm(pcm_reused);
+    assert(pcm_reused[2] == 2u && pcm_reused[1] == 280128u / 2u);
+    complete_slot(reused_slot, 1u);
+    assert(m2_flags(4u) == 1u);
+    card_wav_test_get_state(&route, &active, &errors, &cxx_en, &cbf);
+    assert(route == 1u && active == 0u && errors == errors0 && cbf == 0u);
 }
 
 int main(void) {

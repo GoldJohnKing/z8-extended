@@ -67,7 +67,7 @@ static void obey_areas(void)
     volatile struct bird_anchor *a = bird_anchor();
     const struct bird_memory *m = bird_mem();
     const int leads = z8_bird_af_on() && m && *(const volatile uint32_t *)&m->work.on;
-    const uint32_t areas = leads ? BIRDS_LEAD | (uint32_t)bird_switch(Z8_BIRD_SINGLE_ON) << AREA_SINGLE | (uint32_t)bird_switch(Z8_BIRD_DYNAMIC_OFF) << AREA_DYNAMIC : 0;
+    const uint32_t areas = leads ? (BIRDS_LEAD | (bird_is_subject() ? z8_subject_af_photo_areas() : 0u)) : 0u;
 
     if (areas == a->areas)
         return;

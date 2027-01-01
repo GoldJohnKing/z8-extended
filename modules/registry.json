@@ -180,6 +180,16 @@
       "banks": [],
       "summary": "Optional C30 at 40 fps and C120 at 140 fps (with 1/160 s slowest shutter floor), switched independently in Z8 Extensions and off by default. The output goes through the RAW pre-capture pipeline of NikonFirmwarePatch v0.5.2, so the module exists only in a build with the NFP adapter (requires_compat); every other build keeps the stock rates."
     },
+    "subject-af": {
+      "name": "Subject Detection AF-Area Control",
+      "path": "modules/subject-af",
+      "license": "GPL-3.0-only",
+      "optional": true,
+      "default_enabled": true,
+      "depends": ["core"],
+      "banks": [],
+      "summary": "Per-AF-area subject detection control for photo and video (unlock Single-point and Dynamic-area S/M/L; optionally disable stock AF areas). Off by default in Z8 Extensions."
+    },
     "burst-precapture": {
       "name": "CL / CH RAW Pre-Capture (Endless Half-Press, Default OFF)",
       "path": "modules/burst-precapture",
@@ -414,15 +424,15 @@
     },
     "full": {
       "description": "All native z8-extended photography modules (Live Photo + FilmSim/HDF + 3D LUT + C64 + Portrait + Native S&Q + Bird AF + AI AF Policy/B1/CVT1/FaceNP + VIP Face Priority Re-ID + AirDrop playback sender; zero USB diagnostic hooks by default — opt in via --enable usb-diag)",
-      "modules": ["live-photo", "filmsim-hdf", "lut-3d", "c64-slots", "portrait-video", "sq-video", "dx-fx", "video-dual-card", "bird-af", "ai-af", "face-priority", "hs-rate", "lut-dial", "airdrop"]
+      "modules": ["live-photo", "filmsim-hdf", "lut-3d", "c64-slots", "portrait-video", "sq-video", "dx-fx", "video-dual-card", "bird-af", "ai-af", "face-priority", "hs-rate", "subject-af", "lut-dial", "airdrop"]
     },
     "core-no-lut": {
       "description": "High-framerate 60 fps profile without 3D LUT (keeps Live Photo + FilmSim/3-Style HDF + Zf Grain + C64 + Portrait + Native S&Q + Bird AF + AI AF + VIP Face Priority; links zero-overhead LUT & USB diag stubs)",
-      "modules": ["live-photo", "filmsim-hdf", "c64-slots", "portrait-video", "sq-video", "dx-fx", "video-dual-card", "bird-af", "ai-af", "face-priority", "hs-rate"]
+      "modules": ["live-photo", "filmsim-hdf", "c64-slots", "portrait-video", "sq-video", "dx-fx", "video-dual-card", "bird-af", "ai-af", "face-priority", "hs-rate", "subject-af"]
     },
     "bird-only": {
       "description": "Legacy 60 fps bird preset with its original selection. Use --profile core --enable bird-af for Bird AF alone.",
-      "modules": ["live-photo", "filmsim-hdf", "c64-slots", "portrait-video", "sq-video", "dx-fx", "bird-af", "ai-af", "face-priority", "hs-rate"]
+      "modules": ["live-photo", "filmsim-hdf", "c64-slots", "portrait-video", "sq-video", "dx-fx", "bird-af", "ai-af", "face-priority", "hs-rate", "subject-af"]
     }
   }
 }

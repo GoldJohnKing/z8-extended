@@ -61,6 +61,10 @@ static int file_read(const Z8Feature *f, uint32_t slot, SettingsFile *file)
     if ((got != sizeof *file && got != FILE_BYTES_SHORT) || file->magic != f->magic ||
         file->version != FILE_VERSION || file->bytes != got || file->crc != file_crc(file, got))
         return 0;
+    if (got < sizeof *file) {
+        for (uint32_t i = got - (uint32_t)offsetof(SettingsFile, value); i < sizeof file->value; i++)
+            file->value[i] = 0;
+    }
     for (uint32_t i = 0; i < f->values; i++)
         if (file->value[i] > f->max[i])
             return 0;

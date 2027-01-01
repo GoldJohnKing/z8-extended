@@ -53,6 +53,8 @@ from core.pipeline.zone import (
     check_targets,
     compile_command,
     drop_own_state_uses,
+    is_ram_init_va,
+    ram_init_flash_va,
     ir_command,
     linker_sections,
     load_manifests,
@@ -385,25 +387,7 @@ BIRD_AF_HOOKS = (
     (0x40F39FE8, '27630394', 'z8_bird_vr',           True),
     (0x40F7B164, 'e024fd97', 'z8_bird_vr_of_photo',  True),
     (0x40F6CEEC, '3bc30094', 'z8_bird_exposes',      True),
-    # Dynamic-area AF: the lists of areas with subject detection, and what the display shows
-    (0x4042C044, '0a0f8752', 'z8_bird_areas_4042C044', False),
-    (0x40DB588C, '410f8752', 'z8_bird_areas_40DB588C', False),
-    (0x40DB58D0, '490b8752', 'z8_bird_areas_40DB58D0', False),
-    (0x40DB5C28, '49038652', 'z8_bird_areas_40DB5C28', False),
-    (0x40DB64B4, '0d0f8752', 'z8_bird_areas_40DB64B4', False),
-    (0x40DFC6B8, '0a038652', 'z8_bird_areas_40DFC6B8', False),
-    (0x40E2CC14, '0a038652', 'z8_bird_areas_40E2CC14', False),
-    (0x40E3E698, '0b0b8652', 'z8_bird_areas_40E3E698', False),
-    (0x40F18DE8, '090b8652', 'z8_bird_areas_40F18DE8', False),
-    (0x40F2CC68, '0a0f8752', 'z8_bird_areas_40F2CC68', False),
-    (0x40F2D450, '0a0b8752', 'z8_bird_areas_40F2D450', False),
-    (0x40F2D7CC, '0b078752', 'z8_bird_areas_40F2D7CC', False),
-    (0x40F2ED7C, '0a038652', 'z8_bird_areas_40F2ED7C', False),
-    (0x40FDBC7C, '090f8752', 'z8_bird_areas_40FDBC7C', False),
-    (0x4102FEE4, 'e92b1d32', 'z8_bird_areas_4102FEE4', False),
-    (0x40F2CB34, '6a001f12', 'z8_bird_shown_dynamic', False),
-    (0x40380470, '880640b9', 'z8_bird_frame_dynamic', False),
-    (0x40387848, 'e81a0051', 'z8_bird_frame_size',   False),
+    # Generic Single-point and Dynamic-area subject detection hooks migrated to modules/subject-af.
     # The live view: each picture with its own place of the frame, in the photo as well, and how many there are
     (0x4103D040, 'fc000094', 'z8_bird_draws',        True),
     (0x4103D0A8, 'e2000094', 'z8_bird_draws',        True),
@@ -427,14 +411,9 @@ BIRD_AF_HOOKS = (
     # The buttons on the lens
     (0x40D2739C, 'f40f1ef8', 'z8_bird_lens_buttons_at', False),
 )
-# Single-point AF with subject detection. The SPAF adapter has its own way to it, and with it these stay out.
-BIRD_AF_SINGLE = (
-    (0x40E0DD60, '08080051', 'z8_bird_focus_area',   False),
-    (0x40F2CB70, '08030054', 'z8_bird_shown_single', False),
-)
-BIRD_AF_SINGLE_FRAME = (0x42AC0410, 0x4038519C, 'z8_bird_frame_single')
-# The case of Dynamic-area AF in the jump table that reports the subject. It lies in the image of the RAM.
-BIRD_AF_REPORT = (0xA029EB920, 0x40E2F7E4, 'z8_bird_report_dynamic')
+# Single-point and Dynamic reporting hooks migrated to modules/subject-af;
+# empty tuple retained during Stage 2 until Stage 3 removes legacy SPAF paths.
+BIRD_AF_SINGLE = ()
 
 
 def bird_af_has_spaf(plan: dict, gates: bool = False) -> bool:
@@ -1983,10 +1962,14 @@ SECTIONS {
                 command[1:1] = ['-include', str(obj / 'airdrop_keys.h')]
                 if plan['font_cjk_enabled']:
                     command[1:1] = ['-DZ8_AD_HIF', '-I', str(obj)]
+            ir_cmd_base = list(command)
+            if mid == 'subject-af' and unit.endswith('.c'):
+                ir_cmd_base[1:1] = ['-fno-jump-tables']
+                command[1:1] = ['-fno-jump-tables', '-fstack-usage', '-Wframe-larger-than=256']
             cc_pool.add(command, o)
             o.with_suffix('.ll').unlink(missing_ok=True)
             if unit.endswith('.c'):
-                cc_pool.add(ir_command(command, o.with_suffix('.ll')), o.with_suffix('.ll'))
+                cc_pool.add(ir_command(ir_cmd_base, o.with_suffix('.ll')), o.with_suffix('.ll'))
     gen_card_wav = None
     card_wav_tables: Path | None = None
     card_wav_tbl_objs: list[Path] = []
@@ -2298,9 +2281,7 @@ SECTIONS {{
     if plan.get('usb_diag_enabled'):
         exports_s1.update({'z8_nf_ptp_lookup', 'z8_nf_ptp_session', 'z8_nf_ptp_operations'})
     if plan.get('bird_af_enabled'):
-        exports_s1.update({BIRD_AF_REPORT[2], *(h[2] for h in bird_af_hooks(plan, bird_spaf_gates))})
-        if not bird_af_has_spaf(plan, bird_spaf_gates):
-            exports_s1.add(BIRD_AF_SINGLE_FRAME[2])
+        exports_s1.update(h[2] for h in bird_af_hooks(plan, bird_spaf_gates))
     if af_runtime:
         exports_s1.add('z8_live_picture')
     exports_s1.update(h['handler'] for m in zone_modules for h in manifests[m]['hooks'])
@@ -2732,10 +2713,12 @@ SECTIONS {
         for h in m['hooks']:
             if 'before' in h:
                 continue
-            at, old = int(h['va'], 16) - BASE, bytes.fromhex(h['stock'])
+            raw_va = int(h['va'], 16)
+            reg_va = ram_init_flash_va(raw_va) if is_ram_init_va(raw_va) else raw_va
+            at, old = reg_va - BASE, bytes.fromhex(h['stock'])
             if s1_img[at:at + len(old)] != old:
                 raise ValueError(f'module:{mid}: {h["va"]} is not stock')
-            hook = Hook(at + BASE, h['handler'], symbols[h['handler']], h['kind'], len(old))
+            hook = Hook(reg_va, h['handler'], symbols[h['handler']], h['kind'], len(old))
             s1_img[at:at + hook.size] = hook.encode(old)
             installed.append(hook)
 
@@ -2823,14 +2806,8 @@ SECTIONS {
         *([('module:sq-video', gen_sq.build_ram_init_patches(stage0_bytes, symbols, bank=linked_range('sq-video')))] if sq_enabled else []),
         *([('module:face-priority', gen_fpf2.build_ram_init_patches(stage0_bytes, symbols, bank=linked_range('face-priority')))] if face_enabled else []),
     ]
-    if plan.get('bird_af_enabled'):
-        at, case, name = BIRD_AF_REPORT
-        ram_patches.append(('module:bird-af', [{'name': name, 'file_offset': hex(gen_ext.INIT_FILE + at - gen_ext.INIT_RAM), 'bytes': 8,
-                                                'old_hex': struct.pack('<Q', case).hex(), 'new_hex': struct.pack('<Q', symbols[name]).hex()}]))
-        if not bird_af_has_spaf(plan, bird_spaf_gates):
-            at, case, name = BIRD_AF_SINGLE_FRAME
-            ram_patches.append(('module:bird-af', [{'name': name, 'file_offset': hex(at - BASE), 'bytes': 8,
-                                                    'old_hex': struct.pack('<Q', case).hex(), 'new_hex': struct.pack('<Q', symbols[name]).hex()}]))
+    # BIRD_AF_REPORT (0xA029EB920) and BIRD_AF_SINGLE_FRAME (0x42AC0410) are now
+    # installed declaratively by modules/subject-af/module.json.
     if plan['lut_3d_enabled']:
         gen_lut = load_mod('z8ext_gen_lut', lut_menu_dir / 'gen_photo_menu_tables.py')
         ram_patches.insert(0, ('module:lut-3d', gen_lut.build_ram_init_patches(

@@ -20,6 +20,19 @@ static const ExtLabel4 help_labels[H_COUNT] __attribute__((section(".menu_help.i
 #undef HELP
 };
 
+static const ExtLabel4 *help_for_feature_row(uint32_t feature, uint32_t sub, uint32_t row) {
+    if (!row) return &help_labels[H_back];
+    if (feature >= z8_feature_menus) return &k_help;
+    const Z8Feature *f = &z8_features[feature];
+    const Z8FeatureRow *rows = f->rows;
+    uint32_t count = f->row_count;
+    if (sub && sub <= f->row_count && f->rows[sub - 1u].row_count) {
+        rows = f->rows[sub - 1u].rows;
+        count = f->rows[sub - 1u].row_count;
+    }
+    return row <= count ? &rows[row - 1u].help : &k_help;
+}
+
 /* row is a logical key from menu_key, never a viewport index. */
 static const ExtLabel4 *help_for_row(uint32_t view, uint32_t feature, uint32_t row, uint32_t safe, uint32_t empty) {
     static const uint8_t ids[][EXT_CHILD_ROWS] __attribute__((section(".menu_help.index"))) = {

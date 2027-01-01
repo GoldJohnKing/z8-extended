@@ -143,7 +143,13 @@ def build_plan(
     if ui_backend not in VALID_UI_BACKENDS:
         raise ValueError(f'Unknown UI backend {ui_backend!r}; available: {list(VALID_UI_BACKENDS)}')
     registry = load_registry()
-    enabled = resolve_selection(registry, profile=profile, enable=enable, disable=disable)
+    effective_disable = list(disable or ())
+    if with_spaf:
+        if 'subject-af' in set(enable or ()):
+            raise ValueError('subject-af and --with-spaf cannot be enabled together')
+        if 'subject-af' not in effective_disable:
+            effective_disable.append('subject-af')
+    enabled = resolve_selection(registry, profile=profile, enable=enable, disable=effective_disable)
     # A module with requires_compat exists only when each adapter it names is
     # active in this build. It moves from enabled to disabled.
     active_compat = ({'nfp'} if with_nfp else set()) | ({'spaf'} if with_spaf else set()) | ({'wav'} if with_wav else set())

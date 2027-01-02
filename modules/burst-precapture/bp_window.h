@@ -192,6 +192,7 @@ enum {
 };
 
 #define BP_CFG_MASK_ALL ((1u << BP_CFG_COUNT) - 1u)
+#define BP_CFG_APPLIED  (1u << 31u)
 
 /* Config index for a Z8 CL/CH (kind, speed) pair, or BP_CFG_COUNT if unlisted. */
 static inline uint32_t bp_cfg_index(uint32_t kind, uint32_t speed)
@@ -231,7 +232,7 @@ static inline uint32_t bp_cfg_pack(const uint8_t *values)
         if (values[i] > 1u) return 0;
         if (values[i]) mask |= 1u << i;
     }
-    return (mask & (1u << BP_CFG_ENABLE)) ? mask : 0u;
+    return ((mask & (1u << BP_CFG_ENABLE)) && (mask >> 1u)) ? mask : 0u;
 }
 
 static inline int bp_cfg_mask_allows(uint32_t mask, uint32_t kind, uint32_t speed)

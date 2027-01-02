@@ -15,7 +15,15 @@ static uint32_t bp_cfg_mask;
 /* Called by z8_features on any task when settings load, change or reset. */
 void bp_config_apply(const uint8_t *values)
 {
-    __atomic_store_n(&bp_cfg_mask, bp_cfg_pack(values), __ATOMIC_RELEASE);
+    __atomic_store_n(&bp_cfg_mask, BP_CFG_APPLIED | bp_cfg_pack(values), __ATOMIC_RELEASE);
+}
+
+/* True once config has been applied at least once and pre-capture is disabled.
+ * Before the first bp_config_apply() (e.g. the boot window between READY and apply),
+ * returns 0 so half-press waits for config instead of dropping pre-capture. */
+int bp_cfg_known_off(void)
+{
+    return __atomic_load_n(&bp_cfg_mask, __ATOMIC_ACQUIRE) == BP_CFG_APPLIED;
 }
 
 /* Something else decides what the shutter does, or a half-press must not shoot. */
@@ -54,7 +62,7 @@ uint32_t bp_pre_ms(uint32_t *exposure_ms)
     static const uint16_t d3[4] = { 0, 300, 500, 1000 };
     uint32_t mask, pre, kind, speed, ms;
 
-    mask = __atomic_load_n(&bp_cfg_mask, __ATOMIC_ACQUIRE);
+    mask = __atomic_load_n(&bp_cfg_mask, __ATOMIC_ACQUIRE) & ~BP_CFG_APPLIED;
     if (!mask || z8_system_state() != Z8_SYSTEM_READY) return 0;  /* also before the cards have been searched */
     pre = fw_setting(SET_PRE);
     if (pre - 1u > 2u || fw_setting(SET_PHOTO) != 1u) return 0;

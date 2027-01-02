@@ -286,6 +286,7 @@ def generate_c(modules: list[str], manifests: dict[str, dict], icons: dict[str, 
     if menus > max_root_rows:
         raise ValueError(f'The main list has room for {max_root_rows} modules, but {menus} are selected: {", ".join(chosen[:menus])}')
     strings: dict[str, str] = {}
+    choice_tables: dict[str, str] = {}
     out: list[str] = []
 
     def label(value: object) -> str:
@@ -296,8 +297,12 @@ def generate_c(modules: list[str], manifests: dict[str, dict], icons: dict[str, 
         count, value, choices = 0, 0, 'NULL'
         if 'key' in entry or (page and 'show' not in entry):
             table = entry.get('choices', OFF_ON) if 'key' in entry else STOCK_CUSTOM
-            choices = f'c{len(out)}'
-            out.append(f'static const Z8Text {choices}[] = {{{", ".join(map(label, table))}}};')
+            init = ', '.join(map(label, table))
+            choices = choice_tables.get(init)
+            if choices is None:
+                choices = f'c{len(out)}'
+                choice_tables[init] = choices
+                out.append(f'static const Z8Text {choices}[] = {{{init}}};')
             value, count = (keys.index(entry['key']), len(table)) if 'key' in entry else (255, 0)
         return f'{{{label(entry["title"])}, {label(entry["help"])}, {choices}, {entry.get("show", "NULL")}, {sub_rows}, {sub_count}, {value}, {count}, {int("key" in entry and entry.get("choices", OFF_ON) == OFF_ON)}}}'
 

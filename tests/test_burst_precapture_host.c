@@ -189,6 +189,11 @@ static void config(void)
     memset(cfg, 1, sizeof cfg);
     cfg[BP_CFG_ENABLE] = 0;
     assert(bp_cfg_pack(cfg) == 0u);
+
+    /* Master switch on with all 12 speed switches off also packs to 0 (fast-path short-circuit). */
+    memset(cfg, 0, sizeof cfg);
+    cfg[BP_CFG_ENABLE] = 1;
+    assert(bp_cfg_pack(cfg) == 0u);
     for (unsigned k = 0; k < 12; k++)
         assert(!bp_cfg_allows(cfg, valid[k].kind, valid[k].speed));
 

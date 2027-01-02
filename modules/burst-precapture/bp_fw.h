@@ -129,6 +129,7 @@ static inline uint64_t now_ticks(void)
 void bp_config_apply(const uint8_t *values);
 uint32_t bp_exposure_ms(void);
 int bp_too_early(void);
+int bp_cfg_known_off(void);
 uint32_t bp_pre_ms(uint32_t *exposure_ms);
 uint32_t bp_phase(void);            /* 0 = no session, 1 = buffering, 2 = the full press is held */
 

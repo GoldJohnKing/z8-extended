@@ -197,7 +197,10 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual([len(r.get('rows', ())) for r in bp['menu']['rows']], [0, 4, 8])
         all_en = {t['en'] for t in features.texts(bp)}
         self.assertTrue({'CL/CH Pre-Capture', 'CH Speeds', 'CL Speeds', 'CH 20 fps', 'CL 1 fps'} <= all_en)
-        self.compile(self.tables(['burst-precapture'], MANIFESTS))
+        generated = self.tables(['burst-precapture'], MANIFESTS)
+        # Shared choice arrays are deduplicated (one OFF_ON + one STOCK_CUSTOM).
+        self.assertEqual(len(re.findall(r'^static const Z8Text c\d+\[\]', generated, re.MULTILINE)), 2)
+        self.compile(generated)
 
         cfg = {'magic': 'SUB1', 'apply': 'sub_apply', 'values': [{'key': 'a', 'max': 1}]}
         leaf = {'title': 'Leaf', 'help': 'Leaf help', 'key': 'a'}

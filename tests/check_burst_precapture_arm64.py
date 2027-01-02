@@ -647,12 +647,27 @@ def config_menu(build):
     assert cam.lines == STOCK and not cam.timer and cam.peek(cam.state) == 0
     cam.half_line(0)
 
-    # Master off with all speed toggles on: stays stock.
+    # Master off with all speed toggles on: stays stock, and even un-metered half-press starts no timer.
     cam = Camera(build, 2, 20, 1, cfg=bytes([0] + [1] * (CFG_COUNT - 1)))
     assert cam.call(cam.sym['bp_pre_ms'], 0) == 0
     cam.half_line(1)
     assert cam.lines == STOCK and not cam.timer and cam.peek(cam.state) == 0
     cam.half_line(0)
+    cam.lines.clear()
+    cam.shutter = (0, 0)
+    cam.half_line(1)
+    assert cam.lines == STOCK and not cam.timer and cam.peek(cam.state) == 0
+    cam.half_line(0)
+
+    # Boot-race safety: before bp_config_apply() runs, un-metered half-press waits for config rather than dropping.
+    cam = Camera(build, 2, 20, 1, cfg=None)
+    cam.shutter = (0, 0)
+    cam.half_line(1)
+    assert cam.timer
+    cam.apply_config(ALL_ON)
+    cam.shutter = (24, 240)
+    assert started(cam, 600) is not None
+    release(cam)
 
     # Master on + all speeds on except CH 20: CH 20 stays stock, CH 15 pre-captures.
     no_ch20 = bytearray(ALL_ON)
@@ -682,11 +697,14 @@ def config_menu(build):
     bad = bytearray(ALL_ON); bad[1] = 2
     assert Camera(build, 2, 20, 1, cfg=bad).call(load(build)[0]['bp_pre_ms'], 0) == 0
 
-    # Mid-session config disable does not tear the active session; the next half-press stays stock.
+    # Mid-session config disable keeps active session and green-dot PRE icon; next half-press stays stock.
     cam = Camera(build, 2, 20, 1, cfg=ALL_ON)
+    cam.cpu.hook_add(UC_HOOK_CODE, cam.native, lambda *_: 0, 0x40F7AFEC, 0x40F7AFEC)
     cam.half_line(1)
     assert cam.lines == BURST and cam.peek(cam.state) == 0x42500001
+    assert cam.call(cam.sym['bp_icon']) == 3
     cam.apply_config(ALL_OFF)
+    assert cam.call(cam.sym['bp_icon']) == 3             # active session keeps green-dot PRE icon
     cam.time += 100 * MS; cam.tick(); cam.shoot(0, 0); cam.engine()
     run(cam, 700); cam.engine()                          # photo 0 ages out past 500 ms window
     cam.full_line(1)
@@ -696,6 +714,7 @@ def config_menu(build):
     release(cam)
     run(cam, 600); cam.engine()
     assert cam.developed == [1] and cam.dropped == [0, 2], (cam.developed, cam.dropped)
+    assert cam.call(cam.sym['bp_icon']) == 0             # idle with config off hides PRE icon
     cam.lines.clear()
     cam.half_line(1)
     assert cam.lines == STOCK and not cam.timer and cam.peek(cam.state) == 0

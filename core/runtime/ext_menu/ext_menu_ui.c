@@ -521,7 +521,7 @@ static uint32_t view_row_count(uint32_t view, uint32_t feature, const ExtSnapsho
 #endif
     case VIEW_AF_OPT:      return af_count(s);
     case VIEW_AF_MORE:     return sizeof(af_advanced);
-    case VIEW_FEATURE:     return z8_features[feature].row_count;
+    case VIEW_FEATURE:     return feature < z8_feature_menus ? z8_features[feature].row_count : 0u;
     case VIEW_DIAG:        return s->safe_bypass ? 4u : sizeof(diagnostics);
     default:               return 0u;
     }
@@ -548,6 +548,8 @@ static const ExtLabel4 *feature_title(uint32_t feature, uint32_t sub) {
         return &f->rows[sub - 1u].title;
     return &f->root.title;
 }
+
+static const ExtLabel4 *help_for_feature(uint32_t feature, uint32_t sub, uint32_t row);
 
 #include "ext_help.h"
 
@@ -1792,7 +1794,8 @@ static void render_view(ExtUiCtx *u, uint8_t *page, int relayout, int restore_po
 #endif
         h = (h * 16777619u) ^ ext_crc32_ieee((const uint8_t *)row.buf, (row.len+1u)*2u);
     }
-    h ^= (u->view << 24u) ^ (u->feature << 20u) ^ (lang << 16u) ^ (u->feature_sub << 10u) ^ (u->reset_armed << 8u) ^
+    h = (h * 16777619u) ^ u->feature_sub;
+    h ^= (u->view << 24u) ^ (u->feature << 20u) ^ (lang << 16u) ^ (u->reset_armed << 8u) ^
          (u->face_sel_slot << 4u) ^ (u->face_video_warn << 3u) ^ (u->face_del_armed << 2u) ^ u->reset_done ^
          (u->c64_del_page << 12u) ^ (u->c64_del_armed_idx << 5u);
 

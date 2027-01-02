@@ -457,12 +457,96 @@ static void test_modules(void) {
 
 #endif
 
+#ifdef BP_SUBPAGE
+static uint8_t bp_applied[13];
+void bp_config_apply(const uint8_t *v) { memcpy(bp_applied, v, sizeof bp_applied); }
+
+static void test_bp_subpage_native(void) {
+    ExtSnapshot snap = {0};
+    ExtUiCtx u = {0};
+    ExtOptions options;
+    WBuf b;
+    uint32_t cnt = 0u;
+
+    assert(z8_feature_menus == 1u);
+    card_format();
+    z8_features_load();
+
+    /* Bounds defense in view_row_count() and help_for_row() / help_for_feature(). */
+    assert(view_row_count(VIEW_FEATURE, 0, &snap) == 3u);
+    assert(view_row_count(VIEW_FEATURE, 99, &snap) == 0u);
+    assert(help_for_row(VIEW_FEATURE, 99, 1, 0, 0) == &k_help);
+    assert(help_for_feature(0, 0, 0) == &help_labels[H_back]);
+    assert(help_for_feature(0, 0, 4) == &k_help);
+    assert(help_for_feature(99, 0, 1) == &k_help);
+
+    /* Top feature page (feature_sub == 0): Master toggle + CH Speeds link + CL Speeds link. */
+    u.view = VIEW_FEATURE;
+    u.feature = 0u;
+    u.feature_sub = 0u;
+    assert(view_position(&u) == &u.positions[VIEW_FEATURE]);
+    assert(feature_rows(0, 0, &cnt) == z8_features[0].rows && cnt == 3u);
+    assert(same(pick4(view_title(&u), EXT_LANG_EN), u"CL/CH Pre-Capture"));
+    assert(help_for_feature(0, 0, 1) == &z8_features[0].rows[0].help);
+    assert(help_for_feature(0, 0, 2) == &z8_features[0].rows[1].help);
+    assert(help_for_feature(0, 0, 3) == &z8_features[0].rows[2].help);
+
+    format_row(&u, &snap, 1, EXT_LANG_EN, &b);
+    assert(b.toggle == 1 && !b.arrow && same(b.buf, u"CL/CH Pre-Capture: Off"));
+    format_row(&u, &snap, 2, EXT_LANG_EN, &b);
+    assert(!b.toggle && b.arrow == 1 && same(b.buf, u"CH Speeds: Stock"));
+    format_row(&u, &snap, 3, EXT_LANG_EN, &b);
+    assert(!b.toggle && b.arrow == 1 && same(b.buf, u"CL Speeds: Stock"));
+
+    /* Enter CH Speeds sub-page (feature_sub == 2): 4 CH toggle rows. */
+    u.feature_sub = 2u;
+    assert(view_position(&u) == &u.feature_sub_pos);
+    assert(feature_rows(0, 2, &cnt) == z8_features[0].rows[1].rows && cnt == 4u);
+    assert(same(pick4(view_title(&u), EXT_LANG_EN), u"CH Speeds"));
+    assert(help_for_feature(0, 2, 0) == &help_labels[H_back]);
+    assert(help_for_feature(0, 2, 1) == &z8_features[0].rows[1].rows[0].help);
+    assert(help_for_feature(0, 2, 4) == &z8_features[0].rows[1].rows[3].help);
+    assert(help_for_feature(0, 2, 5) == &k_help);
+    assert(!row_options(VIEW_FEATURE, 0, 2, 1, &snap, &options));
+    format_row(&u, &snap, 1, EXT_LANG_EN, &b);
+    assert(b.toggle == 1 && !b.arrow && same(b.buf, u"CH 20 fps: Off"));
+
+    /* Toggle CH 20 fps -> CH Speeds shows Custom, CL Speeds remains Stock. */
+    z8_features_press(0, &z8_features[0].rows[1].rows[0]);
+    assert(bp_applied[1] == 1u);
+    format_row(&u, &snap, 1, EXT_LANG_EN, &b);
+    assert(b.toggle == 2 && !b.arrow && same(b.buf, u"CH 20 fps: On"));
+
+    u.feature_sub = 0u;
+    format_row(&u, &snap, 2, EXT_LANG_EN, &b);
+    assert(b.arrow == 1 && same(b.buf, u"CH Speeds: Custom"));
+    format_row(&u, &snap, 3, EXT_LANG_EN, &b);
+    assert(b.arrow == 1 && same(b.buf, u"CL Speeds: Stock"));
+
+    /* Enter CL Speeds sub-page (feature_sub == 3): 8 CL toggle rows. */
+    u.feature_sub = 3u;
+    assert(feature_rows(0, 3, &cnt) == z8_features[0].rows[2].rows && cnt == 8u);
+    assert(same(pick4(view_title(&u), EXT_LANG_ZH_CN), u"CL 档位"));
+    assert(help_for_feature(0, 3, 1) == &z8_features[0].rows[2].rows[0].help);
+    assert(help_for_feature(0, 3, 8) == &z8_features[0].rows[2].rows[7].help);
+    assert(help_for_feature(0, 3, 9) == &k_help);
+    format_row(&u, &snap, 1, EXT_LANG_EN, &b);
+    assert(b.toggle == 1 && !b.arrow && same(b.buf, u"CL 10 fps: Off"));
+    format_row(&u, &snap, 8, EXT_LANG_EN, &b);
+    assert(b.toggle == 1 && !b.arrow && same(b.buf, u"CL 1 fps: Off"));
+}
+#endif
+
 int main(void) {
     test_help();
     test_setting_lists();
     test_row_summaries();
     test_main_list();
+#ifdef BP_SUBPAGE
+    test_bp_subpage_native();
+#else
     test_modules();
+#endif
     printf("PASS: menu rows, help and row texts with %u modules\n", (unsigned)z8_feature_menus);
     return 0;
 }

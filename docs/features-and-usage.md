@@ -595,7 +595,7 @@ The remaining-shots number at which it stays with `d3` = `1 s`, read on a Z8. It
 - The battery's "No. of shots" is no exact count of a burst: on a Z8, 7 photos of a CH burst with `d3` off, counted by the stock calls alone, added 1. The kept photos of a session are counted by the same call, so expect far fewer there too.
 - A dropped photo is not in the battery's "No. of shots", but it is in the camera's total number of shots (`ShutterCount` in the photos), which numbers the photos.
 - A dropped photo has used a file number, about 1,200 a minute at 20 frames per second, so the numbers have gaps and a new folder starts every 8 minutes or so.
-- The sensor, the readout and the autofocus work as in a burst while the button is half-pressed, so battery use and heat are those of a burst. With `d3` on this is the case for every half-press in `CL` and `CH`; `AF-ON` alone does not start it.
+- The sensor, the readout and the autofocus work as in a burst while the button is half-pressed, so battery use and heat are those of a burst. When `d3`, the module master switch, and the current `CL` or `CH` speed switch are all on, this is the case for every half-press in that mode; `AF-ON` alone does not start it.
 
 **Tests**: `tests/test_burst_precapture_host.c` (part of `tests/run_host_c_tests.sh`) checks the rules, and `python3 -B tests/check_burst_precapture_arm64.py <build directory>` runs half-presses through a finished build with the stock engine in Unicorn.
 

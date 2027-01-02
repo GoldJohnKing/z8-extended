@@ -338,7 +338,7 @@ from pathlib import Path
 from core.pipeline import features, zone
 manifests = zone.load_manifests(Path('.'))
 full_menu = ['hs-rate', 'c-burst', 'video-dual-card', 'dx-fx', 'dx-fx-sim', 'gyroflow', 'airdrop']
-for name, modules in (('none', []), ('six', full_menu)):
+for name, modules in (('none', []), ('six', full_menu), ('bp_sub', ['burst-precapture'])):
     Path(sys.argv[1], f'features_{name}.c').write_text(features.generate_c(modules, manifests), encoding='utf-8')
 for count in (7, 20):
     fixtures = {}
@@ -353,9 +353,10 @@ for count in (7, 20):
         }
     Path(sys.argv[1], f'features_{count}.c').write_text(features.generate_c(list(fixtures), fixtures), encoding='utf-8')
 PY
-for tables in none six 7 20; do
+for tables in none six 7 20 bp_sub; do
   extra=()
   if [ "$tables" = six ]; then extra=(-DMODULES); fi
+  if [ "$tables" = bp_sub ]; then extra=(-DBP_SUBPAGE); fi
   if [[ "$tables" = 7 || "$tables" = 20 ]]; then extra=("-DOVERFLOW=$tables"); fi
   # Native help has no EXT_PRESENT_TABLES. The full page registry is linked by tests/ui/menu.sh.
   # Sections with a name of their own would keep code that this test does not link.

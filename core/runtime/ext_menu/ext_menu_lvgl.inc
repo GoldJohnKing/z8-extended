@@ -389,7 +389,15 @@ static const ExtLabel4 *feature_title(uint32_t feature, uint32_t sub) {
     return &f->root.title;
 }
 
+static const ExtLabel4 *help_for_feature(uint32_t feature, uint32_t sub, uint32_t row);
+
 #include "ext_help_lvgl.h"
+
+static const ExtLabel4 *help_for_feature(uint32_t feature, uint32_t sub, uint32_t row) {
+    uint32_t count = 0u;
+    const Z8FeatureRow *rows = feature_rows(feature, sub, &count);
+    return !row ? &help_labels[H_back] : (rows && row <= count) ? &rows[row - 1u].help : &k_help;
+}
 
 #define pick4 z8ui_pick
 
@@ -1141,12 +1149,8 @@ static const ExtLabel4 *row_help(const ExtUiCtx *u, uint32_t view, uint32_t row)
     if (r) return r->help ? r->help : &help_labels[H_back];
     uint32_t feat = 0u;
     if (root_feature_at(u, view, row, &feat)) return &z8_features[feat].root.help;
-    if (view == VIEW_FEATURE) {
-        uint32_t lr = row + ext_z8ui_legacy_offset(u, view);
-        uint32_t fcnt = 0u;
-        const Z8FeatureRow *frows = feature_rows(u->feature, u->feature_sub, &fcnt);
-        return !lr ? &help_labels[H_back] : (frows && lr <= fcnt) ? &frows[lr - 1u].help : &k_help;
-    }
+    if (view == VIEW_FEATURE)
+        return help_for_feature(u->feature, u->feature_sub, row + ext_z8ui_legacy_offset(u, view));
     return help_for_row(view, u->feature, row + ext_z8ui_legacy_offset(u, view), u->help_safe, u->help_empty);
 }
 
@@ -1774,7 +1778,8 @@ static uint32_t ext_layout_and_hash(ExtUiCtx *u, const Z8UiPage *table, const Ex
         format_row(u, snap, i, lang, &row);
         h = (h * 16777619u) ^ ext_crc32_ieee((const uint8_t *)row.buf, (row.len + 1u) * 2u);
     }
-    h ^= (u->view << 24u) ^ (u->feature << 20u) ^ (lang << 16u) ^ (u->feature_sub << 10u) ^ (u->reset_armed << 8u) ^
+    h = (h * 16777619u) ^ u->feature_sub;
+    h ^= (u->view << 24u) ^ (u->feature << 20u) ^ (lang << 16u) ^ (u->reset_armed << 8u) ^
          (u->face_sel_slot << 4u) ^ (u->face_video_warn << 3u) ^ (u->face_del_armed << 2u) ^ u->reset_done ^
          (u->c64_del_page << 12u) ^ (u->c64_del_armed_idx << 5u);
     *out_hash = h;
@@ -1788,6 +1793,11 @@ static void render_view(ExtUiCtx *u, uint8_t *page, int relayout, int restore_ro
     uint32_t lang = ROM_LANGUAGE();
     u->help_empty = !snap.fp_person_count;
     u->help_safe = snap.safe_bypass ? (snap.bypass_reason == Z8_NF_BYPASS_SAFE_FLAG ? 2u : 1u) : 0u;
+    if (snap.safe_bypass && u->view != VIEW_ROOT && u->view != VIEW_DIAG) {
+        u->view = VIEW_ROOT;
+        u->feature_sub = 0u;
+        relayout = 1;
+    }
     const Z8UiPage *table = z8ui_page(u->view);
     uint32_t h = 0u;
 #if EXT_USE_Z8UI
@@ -2534,6 +2544,7 @@ int ext_menu_activate(void *action_arg) {
 #endif
 
     case VIEW_FEATURE: {
+        if (s.safe_bypass) break;
         uint32_t fcnt = 0u;
         const Z8FeatureRow *frows = feature_rows(u->feature, u->feature_sub, &fcnt);
         if (frows && row >= 1u && (row - 1u) < fcnt) {

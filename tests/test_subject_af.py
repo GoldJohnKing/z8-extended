@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -186,10 +187,11 @@ int main(void) {
             (tdp / 'subject_af_tables.c').write_text(tables_c, encoding='utf-8')
             (tdp / 'harness.c').write_text(harness, encoding='utf-8')
             exe = tdp / 'ui_scheme_a'
+            gc_sections = ['-Wl,-dead_strip'] if sys.platform == 'darwin' else ['-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections']
             subprocess.run([
                 clang, '-std=c11', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                 '-Wall', '-Wextra', '-Wno-unused-function', '-Wno-unused-parameter',
-                '-Dsection(x)=unused', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
+                '-Dsection(x)=unused', *gc_sections,
                 f'-I{tdp}',
                 f'-I{REPO_ROOT / "core/include"}',
                 f'-I{REPO_ROOT / "core/display/include"}',

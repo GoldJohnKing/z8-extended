@@ -333,11 +333,109 @@ static void test_hud_stock_hif_font_raster(void)
     free(rom);
 }
 
+static void put_p3_rec(uint8_t *dst, int16_t bx, int16_t by, int16_t bw, int16_t bh, uint32_t col)
+{
+    memset(dst, 0, 16u);
+    *(int16_t  *)(dst + 4u)  = bx;
+    *(int16_t  *)(dst + 6u)  = by;
+    *(int16_t  *)(dst + 8u)  = bw;
+    *(int16_t  *)(dst + 10u) = bh;
+    *(uint32_t *)(dst + 12u) = col;
+}
+
+static void test_plane3_thin_edges_and_wide_area(void)
+{
+    memset(&mf_runtime_host_env, 0, sizeof(mf_runtime_host_env));
+    mf_runtime_host_env.system_ready = 1u;
+    mf_runtime_host_env.now_ms = 2000u;
+    mf_runtime_host_env.mf_mode = 0u;
+    mf_runtime_host_env.defocus_signed = Z8_MF_DEFOCUS_INVALID;
+    mf_runtime_host_env.thresh = 100;
+
+    /* Test BOTH Mode 1 (Canon) and Mode 2 (Turn Hint) tracking Nikon's real draw_mode=1
+     * 4-edge 2 px single-point focus box + stale 5th tail record beyond cnt! */
+    uint8_t recs[6 * 16];
+    memset(recs, 0, sizeof(recs));
+    put_p3_rec(recs + 0 * 16, 238, 322, 36, 2, 2u); /* top edge */
+    put_p3_rec(recs + 1 * 16, 238, 322, 2, 40, 2u); /* left edge */
+    put_p3_rec(recs + 2 * 16, 272, 322, 2, 40, 2u); /* right edge */
+    put_p3_rec(recs + 3 * 16, 238, 360, 36, 2, 2u); /* bottom edge */
+    put_p3_rec(recs + 4 * 16, 494, 360, 36, 2, 2u); /* stale record beyond cnt=4 -> MUST ignore */
+
+    uint8_t af_frame[0x40];
+    memset(af_frame, 0, sizeof(af_frame));
+    *(uint32_t *)(af_frame + 0x00) = 1u;    /* draw_mode=1 single-point */
+    *(int16_t  *)(af_frame + 0x0C) = 1024;
+    *(int16_t  *)(af_frame + 0x0E) = 682;
+    uintptr_t arr_ptr = (uintptr_t)recs;
+    memcpy(af_frame + 0x18, &arr_ptr, sizeof(arr_ptr));
+    *(uint16_t *)(af_frame + 0x20) = 4u;    /* cnt=4 */
+
+    mf_confirm_plane3_observe_c(1u, af_frame);
+
+    /* Switch to Mode 1 (Canon) on LCD 720x480 global overlay viewport */
+    uint8_t cfg_canon[5] = { 1u, MF_GUIDE_STYLE_CANON, 1u, 0u, 0u };
+    mf_confirm_apply(cfg_canon);
+    uint32_t sharp_st = 0u;
+    assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+
+    static uint8_t sbuf[262144];
+    uint16_t r[4];
+    uint32_t bytes = 0u;
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    /* Union box (238,322,36,40) scaled 1024x682 -> 720x480:
+     * sx=167, sy=226, sw=25, sh=28 -> center (179, 240).
+     * Canon window: x in [179-81, 179+81] = [98, 260], y in [240-81, 240+4] = [159, 244]. */
+    assert(r[0] >= 96u && r[0] <= 100u);
+    assert(r[0] + r[2] / 2u >= 177u && r[0] + r[2] / 2u <= 181u);
+    assert(r[1] + r[3] >= 242u && r[1] + r[3] <= 246u);
+
+    /* Now test draw_mode=7 (Video Wide-L) where outer Wide-L box lives in *(f + 0x18)
+     * as 4 corner/edge bars while inline f + 0x38 is empty (MF mode, no detected faces). */
+    memset(recs, 0, sizeof(recs));
+    put_p3_rec(recs + 0 * 16, 620, 120, 200, 3, 7u); /* top */
+    put_p3_rec(recs + 1 * 16, 620, 120, 3, 140, 7u); /* left */
+    put_p3_rec(recs + 2 * 16, 817, 120, 3, 140, 7u); /* right */
+    put_p3_rec(recs + 3 * 16, 620, 257, 200, 3, 7u); /* bottom */
+    *(uint32_t *)(af_frame + 0x00) = 7u; /* draw_mode=7 Wide-Area */
+    *(uint16_t *)(af_frame + 0x20) = 4u;
+    mf_confirm_plane3_observe_c(1u, af_frame);
+
+    mf_runtime_host_env.now_ms = 2100u;
+    uint8_t cfg_hint[5] = { 1u, MF_GUIDE_STYLE_TURN_HINT, 1u, 1u, 1u };
+    mf_confirm_apply(cfg_hint);
+    assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    /* Wide-L union (620,120,200,140) scaled 1024x682 -> 720x480:
+     * sx=435, sy=84, sw=140, sh=98 -> center (505, 133). */
+    uint32_t gcx = r[0] + r[2] / 2u;
+    uint32_t gcy = r[1] + r[3] / 2u;
+    assert(gcx >= 503u && gcx <= 507u && gcy >= 131u && gcy <= 135u);
+
+    /* Extreme top-left corner clip (box at 0,0,36,40) in BOTH Canon & Turn Hint modes */
+    memset(recs, 0, sizeof(recs));
+    put_p3_rec(recs + 0 * 16, 0, 0, 36, 2, 7u);
+    put_p3_rec(recs + 1 * 16, 0, 0, 2, 40, 7u);
+    put_p3_rec(recs + 2 * 16, 34, 0, 2, 40, 7u);
+    put_p3_rec(recs + 3 * 16, 0, 38, 36, 2, 7u);
+    *(uint32_t *)(af_frame + 0x00) = 1u;
+    mf_confirm_plane3_observe_c(1u, af_frame);
+    for (uint8_t style = 1u; style <= 2u; ++style) {
+        uint8_t c[5] = { 1u, style, 1u, 0u, 0u };
+        mf_confirm_apply(c);
+        mf_runtime_host_env.now_ms += 50u;
+        assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+        assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+        assert(r[0] == 0u && r[1] == 0u && r[2] > 0u && r[3] > 0u);
+    }
+}
+
 int main(void)
 {
     test_bottom_sharpness_placement_and_clear_top();
     test_canon_and_turn_hint_styles_and_ring_linkage();
     test_plane3_box_observer_and_runtime_lifecycle();
+    test_plane3_thin_edges_and_wide_area();
     test_hud_stock_hif_font_raster();
     printf("PASS: test_mf_hud_host\n");
     return 0;

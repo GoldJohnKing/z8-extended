@@ -27,8 +27,18 @@ typedef struct {
     int16_t  disp_w;
     int16_t  disp_h;
     uint8_t  valid;
-    uint8_t  pad[3];
+    uint8_t  pv_sw; /* 0 = Photo, 1 = Video (prevents cross-mode stale box carryover) */
+    uint8_t  pad[2];
 } mf_plane3_slot_t;
+
+static uint8_t mf_read_pv_sw(void)
+{
+#ifndef V71R7_HOST_TEST
+    return (*(const volatile uint32_t *)(uintptr_t)UINT64_C(0x0A03BD062C) != 0u) ? 1u : 0u;
+#else
+    return 0u;
+#endif
+}
 
 static mf_plane3_slot_t mf_plane3_slots[2];
 
@@ -86,11 +96,115 @@ static int mf_valid_ram_ptr(uintptr_t va, uint32_t bytes)
 {
 #ifndef V71R7_HOST_TEST
     if ((va & 3u) != 0u) return 0;
-    return (va >= UINT64_C(0x0A00000000) && va <= UINT64_C(0x0A40000000) - (uint64_t)bytes) ? 1 : 0;
+    if (va >= UINT64_C(0x0A00000000) && va <= UINT64_C(0x0A40000000) - (uint64_t)bytes) return 1;
+    if (va >= UINT64_C(0x0E00000000) && va <= UINT64_C(0x0E40000000) - (uint64_t)bytes) return 1;
+    return 0;
 #else
     (void)bytes;
     return (va != 0u) ? 1 : 0;
 #endif
+}
+
+static int32_t mf_plane3_color_prio(uint32_t c)
+{
+    if (c == 1u || c == 2u || c == 7u || c == 8u || c == 11u ||
+        c == 20u || c == 21u || c == 26u || c == 27u || c == 30u) {
+        return 3; /* Active Nikon red/green/gold/sky-blue focus point or wide-area MF box */
+    }
+    if (c == 15u || c == 29u) {
+        return 2; /* White neutral focus box */
+    }
+    if (c == 3u || c == 22u) {
+        return 1; /* Yellow subject box fallback */
+    }
+    return 0; /* Skip transparent, black outlines (5/14/18/24/28) and secondary gray */
+}
+
+/* Scan a Plane-3 record table. Supports BOTH:
+ *  - Solid box rectangles (bw >= 12 && bh >= 12, e.g. draw_mode 2/3/7)
+ *  - Thin-segment box outlines (bw < 12 || bh < 12, e.g. Nikon's draw_mode 1 single-point
+ *    4-edge 2 px bars 36x2 / 2x40 + optional 4x4 center dot, or wide-area corner brackets),
+ *    reconstructed via the union bounding box of the highest-priority segments. */
+static int mf_plane3_scan_records(const uint8_t *base, uint32_t cnt,
+                                  int32_t disp_w, int32_t disp_h,
+                                  int16_t *out_x, int16_t *out_y,
+                                  int16_t *out_w, int16_t *out_h)
+{
+    int32_t box_prio = 0, box_area = 0;
+    int16_t box_x = 0, box_y = 0, box_w = 0, box_h = 0;
+
+    int32_t seg_prio = 0;
+    uint32_t seg_cnt = 0u;
+    int32_t seg_min_x = disp_w, seg_min_y = disp_h;
+    int32_t seg_max_x = 0, seg_max_y = 0;
+
+    for (uint32_t i = 0u; i < cnt; ++i) {
+        const uint8_t *rec = base + i * 16u;
+        int32_t bx = (int32_t)*(const int16_t *)(const void *)(rec + 0x04u);
+        int32_t by = (int32_t)*(const int16_t *)(const void *)(rec + 0x06u);
+        int32_t bw = (int32_t)*(const int16_t *)(const void *)(rec + 0x08u);
+        int32_t bh = (int32_t)*(const int16_t *)(const void *)(rec + 0x0Au);
+        if (bw <= 0 || bh <= 0) continue;
+        if (bw > (disp_w * 3) / 4 || bh > (disp_h * 3) / 4) continue;
+        if (bx < 0 || by < 0 || bx + bw > disp_w || by + bh > disp_h) continue;
+
+        uint32_t c = (*(const uint32_t *)(const void *)(rec + 0x0Cu)) & 0xFFu;
+        int32_t prio = mf_plane3_color_prio(c);
+        if (prio <= 0) continue;
+
+        if (bw >= 12 && bh >= 12) {
+            int32_t area = bw * bh;
+            if (prio > box_prio || (prio == box_prio && area > box_area)) {
+                box_prio = prio;
+                box_area = area;
+                box_x = (int16_t)bx;
+                box_y = (int16_t)by;
+                box_w = (int16_t)bw;
+                box_h = (int16_t)bh;
+            }
+        } else {
+            if (prio > seg_prio) {
+                seg_prio = prio;
+                seg_cnt = 0u;
+                seg_min_x = disp_w;
+                seg_min_y = disp_h;
+                seg_max_x = 0;
+                seg_max_y = 0;
+            }
+            if (prio == seg_prio) {
+                if (bx < seg_min_x) seg_min_x = bx;
+                if (by < seg_min_y) seg_min_y = by;
+                if (bx + bw > seg_max_x) seg_max_x = bx + bw;
+                if (by + bh > seg_max_y) seg_max_y = by + bh;
+                ++seg_cnt;
+            }
+        }
+    }
+
+    int seg_ok = 0;
+    int32_t uw = seg_max_x - seg_min_x;
+    int32_t uh = seg_max_y - seg_min_y;
+    if (seg_prio > 0 && seg_cnt >= 2u &&
+        uw >= 16 && uh >= 16 &&
+        uw <= (disp_w * 3) / 4 && uh <= (disp_h * 3) / 4) {
+        seg_ok = 1;
+    }
+
+    if (seg_ok && seg_prio >= box_prio) {
+        *out_x = (int16_t)seg_min_x;
+        *out_y = (int16_t)seg_min_y;
+        *out_w = (int16_t)uw;
+        *out_h = (int16_t)uh;
+        return 1;
+    }
+    if (box_prio > 0) {
+        *out_x = box_x;
+        *out_y = box_y;
+        *out_w = box_w;
+        *out_h = box_h;
+        return 1;
+    }
+    return 0;
 }
 
 /* Strictly read-only observer called before Nikon's Plane-3 focus-box renderer (0x4038171C). */
@@ -106,56 +220,27 @@ void mf_confirm_plane3_observe_c(uint32_t dev_mask, const void *af_frame)
 
     uint32_t draw_mode = *(const uint32_t *)(const void *)(f + 0x00u);
     uint16_t cnt       = *(const uint16_t *)(const void *)(f + 0x20u);
-    if (cnt == 0u || cnt > 32u) return;
+    if (cnt == 0u || cnt > 64u) return;
 
-    const uint8_t *base = 0;
-    if (draw_mode == 7u) {
-        if (!mf_valid_ram_ptr((uintptr_t)(f + 0x38u), (uint32_t)cnt * 16u)) return;
-        base = f + 0x38u;
-    } else {
-        uintptr_t arr_va = *(const uintptr_t *)(const void *)(f + 0x18u);
-        if (!mf_valid_ram_ptr(arr_va, (uint32_t)cnt * 16u)) return;
-        base = (const uint8_t *)arr_va;
-    }
-
-    int32_t best_prio = 0;
-    int32_t best_area = 0;
     int16_t best_x = 0, best_y = 0, best_w = 0, best_h = 0;
+    int found = 0;
 
-    for (uint32_t i = 0u; i < (uint32_t)cnt; ++i) {
-        const uint8_t *rec = base + i * 16u;
-        int32_t bx = (int32_t)*(const int16_t *)(const void *)(rec + 0x04u);
-        int32_t by = (int32_t)*(const int16_t *)(const void *)(rec + 0x06u);
-        int32_t bw = (int32_t)*(const int16_t *)(const void *)(rec + 0x08u);
-        int32_t bh = (int32_t)*(const int16_t *)(const void *)(rec + 0x0Au);
-        if (bw < 12 || bh < 12) continue;
-        if (bw > (disp_w * 3) / 4 || bh > (disp_h * 3) / 4) continue;
-        if (bx < 0 || by < 0 || bx + bw > disp_w || by + bh > disp_h) continue;
-
-        uint32_t c = (*(const uint32_t *)(const void *)(rec + 0x0Cu)) & 0xFFu;
-        int32_t prio = 0;
-        if (c == 1u || c == 7u || c == 20u || c == 26u || c == 2u || c == 21u) {
-            prio = 3; /* Nikon red/green active user focus point or wide-area MF box */
-        } else if (c == 15u || c == 29u) {
-            prio = 2; /* White neutral focus box */
-        } else if (c == 3u || c == 22u) {
-            prio = 1; /* Yellow subject box fallback */
-        } else {
-            continue; /* Skip black outlines (5/14/18/24/28) and secondary gray clutter */
-        }
-
-        int32_t area = bw * bh;
-        if (prio > best_prio || (prio == best_prio && area > best_area)) {
-            best_prio = prio;
-            best_area = area;
-            best_x = (int16_t)bx;
-            best_y = (int16_t)by;
-            best_w = (int16_t)bw;
-            best_h = (int16_t)bh;
-        }
+    /* Primary external record table *(f + 0x18): used by draw_mode 1/2/3/4/5/6 and also
+     * carries the outer Wide-Area focus box in draw_mode 7 (before inline subjects). */
+    uintptr_t arr_va = *(const uintptr_t *)(const void *)(f + 0x18u);
+    if (mf_valid_ram_ptr(arr_va, (uint32_t)cnt * 16u)) {
+        found = mf_plane3_scan_records((const uint8_t *)arr_va, (uint32_t)cnt,
+                                       disp_w, disp_h, &best_x, &best_y, &best_w, &best_h);
     }
 
-    if (best_prio == 0) return;
+    /* Fallback for draw_mode 7 inline records at f + 0x38 when primary array is empty/absent. */
+    if (!found && draw_mode == 7u &&
+        mf_valid_ram_ptr((uintptr_t)(f + 0x38u), (uint32_t)cnt * 16u)) {
+        found = mf_plane3_scan_records(f + 0x38u, (uint32_t)cnt,
+                                       disp_w, disp_h, &best_x, &best_y, &best_w, &best_h);
+    }
+
+    if (!found) return;
 
     uint32_t slot_idx = (disp_w >= 1200 || disp_h >= 1200) ? 1u : 0u;
     mf_plane3_slot_t *s = &mf_plane3_slots[slot_idx];
@@ -168,6 +253,7 @@ void mf_confirm_plane3_observe_c(uint32_t dev_mask, const void *af_frame)
     s->disp_w = (int16_t)disp_w;
     s->disp_h = (int16_t)disp_h;
     s->valid  = 1u;
+    s->pv_sw  = mf_read_pv_sw();
     __atomic_store_n(&s->seq, seq + 2u, __ATOMIC_RELEASE); /* even = stable */
 }
 
@@ -176,16 +262,18 @@ static int mf_read_plane3_box_slot(uint32_t slot_idx, uint16_t vw, uint16_t vh,
                                    uint16_t *out_w, uint16_t *out_h)
 {
     const mf_plane3_slot_t *s = &mf_plane3_slots[slot_idx];
+    uint8_t cur_pv = mf_read_pv_sw();
     for (uint32_t tries = 0u; tries < 4u; ++tries) {
         uint32_t seq1 = __atomic_load_n(&s->seq, __ATOMIC_ACQUIRE);
         if (seq1 & 1u) continue;
         uint8_t valid = s->valid;
+        uint8_t pv_sw = s->pv_sw;
         int32_t bx = s->bx, by = s->by, bw = s->bw, bh = s->bh;
         int32_t dw = s->disp_w, dh = s->disp_h;
         uint32_t seq2 = __atomic_load_n(&s->seq, __ATOMIC_ACQUIRE);
         if (seq1 != seq2) continue;
 
-        if (!valid || dw < 320 || dh < 240 || bw <= 0 || bh <= 0) return 0;
+        if (!valid || pv_sw != cur_pv || dw < 320 || dh < 240 || bw <= 0 || bh <= 0) return 0;
         /* Ensure orientation parity matches current viewport */
         if ((dw < dh) != (vw < vh)) return 0;
 
@@ -300,12 +388,7 @@ static void mf_reset_worker_cache(void)
     mf_last_guide_tok = 0u;
     mf_last_sharp_tok = 0u;
     mf_has_poll = 0u;
-    for (uint32_t i = 0u; i < 2u; ++i) {
-        uint32_t seq = __atomic_load_n(&mf_plane3_slots[i].seq, __ATOMIC_RELAXED);
-        __atomic_store_n(&mf_plane3_slots[i].seq, seq + 1u, __ATOMIC_RELEASE);
-        mf_plane3_slots[i].valid = 0u;
-        __atomic_store_n(&mf_plane3_slots[i].seq, seq + 2u, __ATOMIC_RELEASE);
-    }
+    /* Keep mf_plane3_slots strictly single-writer (Plane-3 hook only). */
 }
 
 void mf_confirm_shutdown(void)

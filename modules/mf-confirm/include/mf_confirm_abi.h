@@ -28,6 +28,9 @@
 #define Z8_MF_CAM_MF_MODE_OFF         UINT32_C(0x1198)       /* uint32_t: 0=MF, !=0=AF          */
 #define Z8_MF_CAM_LENS_TYPE_OFF       UINT32_C(0x11B4)       /* uint32_t: 0=non-CPU, 1=F, 2/3=Z */
 #define Z8_DRAM_MF_MODE_VA            UINT64_C(0x0A038FBC58) /* uint32_t: 0=MF, !=0=AF          */
+#define Z8_DRAM_MF_AF_AREA_VA         UINT64_C(0x0A038FBC5C) /* uint32_t: active Photo+Video AF-Area (6=Auto) */
+#define Z8_MF_AF_AREA_AUTO            UINT32_C(6)            /* 0x40E0DD60 table: Auto-area AF (Photo+Video) */
+#define Z8_DRAM_AF_MANUAL_OVERRIDE_VA UINT64_C(0x0A03B992B0) /* uint32_t: 1=AF+M/A ring active  */
 #define Z8_DRAM_NONCPU_LENS_VA        UINT64_C(0x0A038FBC74) /* uint32_t: 0=non-CPU, 1=F, 2/3=Z */
 #define Z8_DRAM_MF_DIR_RAW_VA         UINT64_C(0x0A038FBEDC) /* uint32_t: 0=NONE,1=OK,2=+,3=-,4=BLINK */
 #define Z8_DRAM_MF_IN_FOCUS_VA        UINT64_C(0x0A037DBED0) /* uint8_t:  1=IN_FOCUS, 0=unlocked */
@@ -63,8 +66,7 @@ enum {
     MF_CFG_GUIDE     = 1u,
     MF_CFG_SHARP     = 2u,
     MF_CFG_RING_DIR  = 3u,
-    MF_CFG_NR_ALWAYS = 4u,
-    MF_CFG_COUNT     = 5u
+    MF_CFG_COUNT     = 4u
 };
 
 /* Exported Trap Focus state values */

@@ -27,6 +27,8 @@ typedef struct {
     Z8Layer0YPlane y_plane;
     int      y_plane_still_valid;
     uint8_t  face_badge_on;
+    uint8_t  af_manual_override;
+    uint32_t af_area;
 } mf_runtime_host_env_t;
 
 mf_runtime_host_env_t mf_runtime_host_env;
@@ -49,7 +51,7 @@ static void test_unified_sharpness_placement_and_clear_rails(void)
     mf_hud_input_t in = {
         .screen_w = 720u, .screen_h = 480u, .is_evf = 0u, .portrait_rot = 0u,
         .box_x = 342u, .box_y = 220u, .box_w = 36u, .box_h = 40u,
-        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 1u, .ring_dir = 0u, .nr_always = 1u
+        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 1u, .ring_dir = 0u
     };
     mf_hud_layout_t lay;
     mf_hud_compute_layout(&in, &lay);
@@ -105,7 +107,7 @@ static void test_canon_and_turn_hint_styles_and_ring_linkage(void)
     mf_hud_input_t in = {
         .screen_w = 1024u, .screen_h = 682u, .is_evf = 0u,
         .box_x = 494u, .box_y = 321u, .box_w = 36u, .box_h = 40u,
-        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 1u, .ring_dir = 0u, .nr_always = 0u
+        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 1u, .ring_dir = 0u
     };
     mf_guide_snapshot_t snap = {
         .dir = MF_GUIDE_DIR_FAR, .spread_q8 = 200u, .source_mode = 1u, .valid = 1u
@@ -238,7 +240,7 @@ static void test_plane3_box_observer_and_runtime_lifecycle(void)
     mf_runtime_host_env.y_plane_still_valid = 1;
 
     /* Enable Mode 2 (Focus Ring Turn Hint) + Sharpness Bar with master=0 (CPU lens MF) */
-    uint8_t cfg[5] = { 0u, MF_GUIDE_STYLE_TURN_HINT, 1u, 0u, 0u };
+    uint8_t cfg[4] = { 0u, MF_GUIDE_STYLE_TURN_HINT, 1u, 0u };
     mf_confirm_apply(cfg);
     assert(mf_confirm_enabled_flag == 0u); /* 4 non-CPU unlock hooks stay OFF */
 
@@ -332,10 +334,53 @@ static void test_plane3_box_observer_and_runtime_lifecycle(void)
     mf_runtime_host_env.now_ms = 1550u;
     assert(z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st) != 0u && sharp_st != 0u);
 
-    /* Switching CPU lens to AF-C (mf_mode=2) immediately hides both HUD layers */
+    /* Switching CPU lens to AF-C (mf_mode=2, af_manual_override=0) immediately hides both HUD layers */
     mf_runtime_host_env.mf_mode = 2u;
+    mf_runtime_host_env.af_manual_override = 0u;
     mf_runtime_host_env.now_ms = 1650u;
     assert(z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st) == 0u && sharp_st == 0u);
+
+    /* Turning focus ring in AF-S/AF-C (a14 M/A override -> af_manual_override=1) automatically
+     * activates BOTH Focus Guide and Sharpness Peak Indicator and ingests live PDAF ticks;
+     * returning to AF (af_manual_override=0) hides both immediately. */
+    static uint8_t fake_cam_ma[0x1200];
+    memset(fake_cam_ma, 0, sizeof(fake_cam_ma));
+    *(uint32_t *)(fake_cam_ma + Z8_MF_CAM_MF_MODE_OFF)   = 2u; /* AF-C */
+    *(uint32_t *)(fake_cam_ma + Z8_MF_CAM_LENS_TYPE_OFF) = 1u;
+    struct { uintptr_t cam_ptr; uint32_t verdict; int32_t defocus; } ma_a0 = {
+        (uintptr_t)fake_cam_ma, 2u, -79000
+    };
+    uint32_t ma_dir = Z8_MF_RAW_NEG;
+    mf_runtime_host_env.af_manual_override = 1u;
+    mf_runtime_host_env.y_plane_ok = 1;
+    mf_runtime_host_env.y_plane_still_valid = 1;
+    mf_runtime_host_env.now_ms = 1680u;
+    mf_confirm_pdaf_observe_c((uintptr_t)&ma_a0, (uintptr_t)&ma_dir, 1u);
+    assert(ma_dir == Z8_MF_RAW_NEG); /* CPU lens rangefinder arrow never swapped */
+    uint32_t ma_guide = z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st);
+    assert(ma_guide != 0u && sharp_st != 0u);
+    /* Exit AF+M/A override back to pure AF-C -> immediately hides both */
+    mf_runtime_host_env.af_manual_override = 0u;
+    mf_runtime_host_env.now_ms = 1720u;
+    assert(z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st) == 0u && sharp_st == 0u);
+
+    /* Auto-area AF (af_area == Z8_MF_AF_AREA_AUTO): Focus Guide MUST ignore stale
+     * off-center Plane-3 box & grid_xy and stay strictly centered in both Landscape and Portrait */
+    mf_runtime_host_env.mf_mode = 0u;
+    mf_runtime_host_env.grid_xy[0] = 5;
+    mf_runtime_host_env.grid_xy[1] = 4;
+    mf_runtime_host_env.af_area = Z8_MF_AF_AREA_AUTO;
+    mf_runtime_host_env.now_ms = 1760u;
+    assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    assert(r[0] + r[2] / 2u == 360u && r[1] + r[3] / 2u == 240u);
+    mf_runtime_host_env.cam_pose = 1u;
+    mf_runtime_host_env.now_ms = 1800u;
+    assert(z8_mf_confirm_overlay_poll(480u, 720u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(480u, 720u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    assert(r[0] + r[2] / 2u == 240u && r[1] + r[3] / 2u == 360u);
+    mf_runtime_host_env.af_area = 0u;
+    mf_runtime_host_env.cam_pose = 0u;
 
     /* Safe Bypass (system_ready=0) immediately returns 0 */
     mf_runtime_host_env.mf_mode = 0u;
@@ -344,52 +389,104 @@ static void test_plane3_box_observer_and_runtime_lifecycle(void)
     assert(z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st) == 0u && sharp_st == 0u);
 }
 
-static void test_hud_stock_hif_font_raster(void)
+static int px_is_rgb(const uint8_t *pix, uint32_t stride, uint32_t x, uint32_t y,
+                     uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
-    const char *stock_path = getenv("Z8_STOCK_MAIN");
-    if (!stock_path || !stock_path[0]) return;
-    FILE *f = fopen(stock_path, "rb");
-    if (!f) return;
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return; }
-    long sz = ftell(f);
-    if (sz < 0x02C00000L || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return; }
-    uint8_t *rom = (uint8_t *)malloc((size_t)sz);
-    assert(rom != NULL);
-    assert(fread(rom, 1u, (size_t)sz, f) == (size_t)sz);
-    fclose(f);
+    const uint8_t *p = pix + y * stride + x * 4u;
+    return (p[0] == r && p[1] == g && p[2] == b && p[3] == a) ? 1 : 0;
+}
 
-    uint64_t base = UINT64_C(0x40160000);
-    uint64_t fva = 0u;
-    uint32_t fsz = 0u;
-    memcpy(&fva, rom + (UINT64_C(0x42DEC310) - base) + 20u * 8u, 8u);
-    memcpy(&fsz, rom + (UINT64_C(0x42DEC3D0) - base) + 20u * 4u, 4u);
-    assert(fva >= base && (fva - base) + fsz <= (uint64_t)sz);
-    mf_hud_set_stock_font_blob(rom + (fva - base), fsz);
-
-    mf_hud_input_t in = {
-        .screen_w = 1024u, .screen_h = 682u, .is_evf = 0u,
-        .box_x = 494u, .box_y = 321u, .box_w = 36u, .box_h = 40u,
-        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 1u, .ring_dir = 0u, .nr_always = 1u
-    };
-    mf_meter_state_t meter;
-    memset(&meter, 0, sizeof(meter));
-    meter.valid = 1u;
-    meter.fill_q8 = 160u;
-
+static void test_hud_peak_icon_and_green_peak_marker(void)
+{
     static uint8_t sbuf[65536];
     uint16_t r[4];
     uint32_t bytes = 0u;
-    for (uint8_t dir = 0u; dir <= 1u; ++dir) {
-        in.ring_dir = dir;
+
+    /* Test both LCD (182x16, bx=26, tick_w=3) and EVF (240x20, bx=30, tick_w=4) */
+    for (uint8_t evf = 0u; evf <= 1u; ++evf) {
+        uint16_t sw = evf ? 1280u : 720u;
+        uint16_t sh = evf ? 960u  : 480u;
+        uint32_t icon_w = evf ? 22u : 20u;
+        uint32_t bx     = evf ? 30u : 26u;
+        uint32_t bw     = evf ? 210u : 156u;
+        uint32_t bh     = evf ? 18u : 14u;
+        uint32_t tick_w = evf ? 4u : 3u;
+        uint32_t by     = 1u;
+        uint32_t fill_bot = by + bh - 5u;
+
+        mf_hud_input_t in = {
+            .screen_w = sw, .screen_h = sh, .is_evf = evf,
+            .box_x = 300u, .box_y = 200u, .box_w = 40u, .box_h = 40u,
+            .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 1u, .ring_dir = 0u
+        };
+        mf_meter_state_t meter;
+        memset(&meter, 0, sizeof(meter));
+        meter.valid = 1u;
+
+        /* 1. Attached state (fill == peak == 220/255):
+         *    - Overall horizontally centered: left margin == right margin
+         *    - Left Option A peak icon has symmetric white waveform + 2 px black halo
+         *    - Single 2 px black vertical boundary separates white fill and green peak block
+         *    - Unbroken 2 px white bottom U-bracket rail + uniform 1 px black inner gap */
+        meter.fill_q8 = 220u;
+        meter.peak_q8 = 220u;
+        mf_hud_invalidate_caches();
         assert(mf_hud_compose_sharp_sprite(&in, &meter, sbuf, (uint32_t)sizeof(sbuf), r, &bytes) == 1);
-        int aa_cnt = 0;
-        for (uint32_t off = sizeof(FxSceneImage); off + 4u <= bytes; off += 4u) {
-            if (sbuf[off + 3u] > 0u && sbuf[off + 3u] < 0xFFu) ++aa_cnt;
+        assert(r[0] == (uint16_t)((sw - r[2]) / 2u));
+        assert(r[2] == (uint16_t)(bx + bw));
+
+        FxSceneImage hdr;
+        memcpy(&hdr, sbuf, sizeof(hdr));
+        const uint8_t *pix = sbuf + hdr.pixels;
+
+        /* Left peak icon symmetry check (x mirrors icon_w - 1 - x) */
+        int icon_white = 0;
+        for (uint32_t y = 0u; y < hdr.height; ++y) {
+            for (uint32_t x = 0u; x < icon_w; ++x) {
+                uint32_t mx = icon_w - 1u - x;
+                const uint8_t *p1 = pix + y * hdr.stride + x * 4u;
+                const uint8_t *p2 = pix + y * hdr.stride + mx * 4u;
+                assert(p1[0] == p2[0] && p1[1] == p2[1] && p1[2] == p2[2] && p1[3] == p2[3]);
+                if (p1[0] == 255u && p1[1] == 255u && p1[2] == 255u && p1[3] == 255u) ++icon_white;
+            }
         }
-        assert(aa_cnt >= 20);
+        assert(icon_white >= 30);
+        /* Icon baseline aligns pixel-for-pixel with U-bracket white bottom rail (by+bh-4..by+bh-3) */
+        assert(px_is_rgb(pix, hdr.stride, 2u, by + bh - 4u, 255u, 255u, 255u, 255u) == 1);
+        assert(px_is_rgb(pix, hdr.stride, 2u, by + bh - 3u, 255u, 255u, 255u, 255u) == 1);
+
+        /* Compute exact green peak x inside bar */
+        uint32_t max_fill = bw - 14u;
+        uint32_t pk_px = (max_fill * 220u + 127u) / 255u;
+        uint32_t tx = 7u + pk_px - tick_w;
+        uint32_t mid_y = by + 4u;
+        /* Attached seam: [white at tx-3] [black at tx-2, tx-1] [green at tx..tx+tick_w-1] [black at tx+tick_w, tx+tick_w+1] */
+        assert(px_is_rgb(pix, hdr.stride, bx + tx - 3u, mid_y, 255u, 255u, 255u, 255u) == 1);
+        assert(px_is_rgb(pix, hdr.stride, bx + tx - 2u, mid_y, 0u, 0u, 0u, 255u) == 1);
+        assert(px_is_rgb(pix, hdr.stride, bx + tx - 1u, mid_y, 0u, 0u, 0u, 255u) == 1);
+        for (uint32_t gx = 0u; gx < tick_w; ++gx) {
+            /* Green extends 1 px taller at top (by + 1) and stops cleanly at fill_bot - 1 */
+            assert(px_is_rgb(pix, hdr.stride, bx + tx + gx, by + 1u, 0x22u, 0xD3u, 0x5Eu, 255u) == 1);
+            assert(px_is_rgb(pix, hdr.stride, bx + tx + gx, mid_y,   0x22u, 0xD3u, 0x5Eu, 255u) == 1);
+            /* Uniform 1 px black inner gap at y = fill_bot */
+            assert(px_is_rgb(pix, hdr.stride, bx + tx + gx, fill_bot, 0u, 0u, 0u, 255u) == 1);
+            /* Unbroken 2 px white bottom U-bracket rail right beneath green block! */
+            assert(px_is_rgb(pix, hdr.stride, bx + tx + gx, by + bh - 4u, 255u, 255u, 255u, 255u) == 1);
+            assert(px_is_rgb(pix, hdr.stride, bx + tx + gx, by + bh - 3u, 255u, 255u, 255u, 255u) == 1);
+        }
+        assert(px_is_rgb(pix, hdr.stride, bx + tx + tick_w,      mid_y, 0u, 0u, 0u, 255u) == 1);
+        assert(px_is_rgb(pix, hdr.stride, bx + tx + tick_w + 1u, mid_y, 0u, 0u, 0u, 255u) == 1);
+
+        /* 2. Detached state (fill=120, peak=220): transparent gap between white bar and green peak */
+        meter.fill_q8 = 120u;
+        meter.peak_q8 = 220u;
+        assert(mf_hud_compose_sharp_sprite(&in, &meter, sbuf, (uint32_t)sizeof(sbuf), r, &bytes) == 1);
+        /* Transparent pixel between white fill right border and green peak left border */
+        assert(px_is_rgb(pix, hdr.stride, bx + tx - 4u, mid_y, 0u, 0u, 0u, 0u) == 1);
+        /* Green peak stays visible at exact same tx with unbroken white bottom rail */
+        assert(px_is_rgb(pix, hdr.stride, bx + tx, mid_y, 0x22u, 0xD3u, 0x5Eu, 255u) == 1);
+        assert(px_is_rgb(pix, hdr.stride, bx + tx, by + bh - 4u, 255u, 255u, 255u, 255u) == 1);
     }
-    mf_hud_set_stock_font_blob(NULL, 0u);
-    free(rom);
 }
 
 static void put_p3_rec(uint8_t *dst, int16_t bx, int16_t by, int16_t bw, int16_t bh, uint32_t col)
@@ -498,7 +595,7 @@ static void test_fast_move_coalesce_and_guide_sprite_cache(void)
     mf_runtime_host_env.defocus_signed = Z8_MF_DEFOCUS_INVALID;
     mf_runtime_host_env.thresh = 100;
 
-    uint8_t cfg[5] = { 1u, MF_GUIDE_STYLE_CANON, 1u, 0u, 0u };
+    uint8_t cfg[4] = { 1u, MF_GUIDE_STYLE_CANON, 1u, 0u };
     mf_confirm_apply(cfg);
 
     uint8_t recs[4 * 16];
@@ -620,7 +717,7 @@ static void test_pdaf_sync_hook_f8_exclusivity_and_noncpu_rangefinder_swap(void)
     *(int32_t  *)(fake_cam + Z8_MF_CAM_PER_MM_OFF)    = 0;
     mf_runtime_host_env.f8_reverse_ring = 0u; /* f8 ignored for non-CPU */
 
-    uint8_t cfg[5] = { 1u, MF_GUIDE_STYLE_TURN_HINT, 0u, 1u, 0u }; /* master=1, TurnHint, R */
+    uint8_t cfg[4] = { 1u, MF_GUIDE_STYLE_TURN_HINT, 0u, 1u }; /* master=1, TurnHint, R */
     mf_confirm_apply(cfg);
 
     uint32_t dir_out = Z8_MF_RAW_POS; /* 2 */
@@ -780,7 +877,7 @@ static void test_portrait_plane3_tracking_and_subdegree_easing(void)
     mf_hud_input_t hin = {
         .screen_w = 720u, .screen_h = 480u, .is_evf = 0u,
         .box_x = 342u, .box_y = 220u, .box_w = 36u, .box_h = 40u,
-        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 0u, .ring_dir = 0u, .nr_always = 0u
+        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 0u, .ring_dir = 0u
     };
     mf_guide_snapshot_t sa = { .dir = MF_GUIDE_DIR_NEAR, .theta_q4 = 320u, .valid = 1u }; /* 20.00 deg */
     mf_guide_snapshot_t sb = { .dir = MF_GUIDE_DIR_NEAR, .theta_q4 = 324u, .valid = 1u }; /* 20.25 deg */
@@ -792,7 +889,7 @@ static void test_portrait_plane3_tracking_and_subdegree_easing(void)
     extern void mf_runtime_host_reset_slots(void);
     extern void mf_confirm_resume(void);
     mf_runtime_host_reset_slots();
-    uint8_t cfg[5] = { 1u, MF_GUIDE_STYLE_CANON, 1u, 0u, 1u };
+    uint8_t cfg[4] = { 1u, MF_GUIDE_STYLE_CANON, 1u, 0u };
     mf_confirm_apply(cfg);
     mf_confirm_resume();
     mf_runtime_host_env.system_ready = 1u;
@@ -868,7 +965,7 @@ static void test_portrait_plane3_tracking_and_subdegree_easing(void)
     mf_meter_state_t ms;
     memset(&ms, 0, sizeof(ms));
     ms.valid = 1u; ms.fill_q8 = 80u; ms.peak_q8 = 80u;
-    hin.sharp_on = 1u; hin.nr_always = 1u;
+    hin.sharp_on = 1u;
     uint16_t sr1[4], sr2[4];
     uint32_t sb1 = 0u, sb2 = 0u;
     assert(mf_hud_compose_sharp_sprite(&hin, &ms, sbuf, sizeof(sbuf), sr1, &sb1) == 1);
@@ -993,7 +1090,7 @@ int main(void)
     test_plane3_thin_edges_and_wide_area();
     test_fast_move_coalesce_and_guide_sprite_cache();
     test_pdaf_sync_hook_f8_exclusivity_and_noncpu_rangefinder_swap();
-    test_hud_stock_hif_font_raster();
+    test_hud_peak_icon_and_green_peak_marker();
     test_portrait_plane3_tracking_and_subdegree_easing();
     printf("PASS: test_mf_hud_host\n");
     return 0;

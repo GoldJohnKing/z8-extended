@@ -1,17 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Pure-integer Dual-Style Radial Focus Guide (Canon EOS R & Focus Ring Turn Hint),
- * Nikon Focus-Distance-style Sharpness Bar (positioned below stock Focus Distance scale),
- * and stock HIF vector N/R glyph layout + RGBA8 sprite / FxScene composer.
+ * and Nikon Focus-Distance-style Sharpness Peak Bar with left waveform icon
+ * + RGBA8 sprite / FxScene composer.
  * Zero FP, zero SIMD, zero writable .data.
  */
 #include "mf_hud.h"
-
-/* Nikon Z8 C 3.11 stock HIF font pointer & size tables (Font[20] proportional HUD,
- * Font[18] monospace fallback). Read directly from ROM at runtime on target. */
-#define MF_STOCK_FONT_PTR_TABLE   UINT64_C(0x42DEC310)
-#define MF_STOCK_FONT_SIZE_TABLE  UINT64_C(0x42DEC3D0)
-#define MF_HIF_MAX_DIM            32u
-#define MF_HIF_MAX_PTS            96u
 
 /* Exact 1-degree sine LUT in Q14 (sin(deg) * 16384), 0..90 deg (182 B in .rodata). */
 static const int16_t k_sin_q14[91] = {
@@ -27,36 +20,51 @@ static const int16_t k_sin_q14[91] = {
     16384
 };
 
-typedef struct {
-    const uint8_t *blob;
-    uint32_t       size;
-} mf_font_override_t;
+/* Pixel-symmetric Option A sharp focus-peak waveform icon bitmaps (.rodata).
+ * Flat 2 px wings align pixel-for-pixel with the U-bracket bottom rail
+ * (LCD y=11..12, EVF y=15..16) and leave a full 2 px margin on all sides for
+ * the 2 px pure-black outer halo. */
+static const uint32_t k_peak_icon_lcd[16] = {
+    0x000000u, /* y= 0 */
+    0x000000u, /* y= 1 */
+    0x000600u, /* y= 2: .........##......... */
+    0x000600u, /* y= 3: .........##......... */
+    0x000f00u, /* y= 4: ........####........ */
+    0x000f00u, /* y= 5: ........####........ */
+    0x001980u, /* y= 6: .......##..##....... */
+    0x001980u, /* y= 7: .......##..##....... */
+    0x001980u, /* y= 8: .......##..##....... */
+    0x0030c0u, /* y= 9: ......##....##...... */
+    0x0030c0u, /* y=10: ......##....##...... */
+    0x03e07cu, /* y=11: ..#####......#####.. */
+    0x03e07cu, /* y=12: ..#####......#####.. */
+    0x000000u, /* y=13 */
+    0x000000u, /* y=14 */
+    0x000000u  /* y=15 */
+};
 
-static mf_font_override_t mf_font_override;
-
-/* Cached tight-cropped A8 vector glyph mask (all zero-initialized in .bss). */
-typedef struct {
-    const uint8_t *src_blob;
-    uint32_t       src_size;
-    uint16_t       px_size;
-    uint8_t        ch;
-    uint8_t        valid;
-    uint16_t       gw;
-    uint16_t       gh;
-    uint8_t        a8[MF_HIF_MAX_DIM * MF_HIF_MAX_DIM];
-} mf_glyph_cache_t;
-
-static mf_glyph_cache_t mf_glyph_cache;
-
-typedef struct {
-    int16_t area[MF_HIF_MAX_DIM][MF_HIF_MAX_DIM];
-    int32_t pt_x[MF_HIF_MAX_PTS];
-    int32_t pt_y[MF_HIF_MAX_PTS];
-    uint8_t on_curve[MF_HIF_MAX_PTS];
-    uint8_t full_a8[MF_HIF_MAX_DIM][MF_HIF_MAX_DIM];
-} mf_hif_scratch_t;
-
-static mf_hif_scratch_t mf_hif_scratch;
+static const uint32_t k_peak_icon_evf[20] = {
+    0x000000u, /* y= 0 */
+    0x000000u, /* y= 1 */
+    0x000000u, /* y= 2 */
+    0x000c00u, /* y= 3: ..........##.......... */
+    0x000c00u, /* y= 4: ..........##.......... */
+    0x001e00u, /* y= 5: .........####......... */
+    0x001e00u, /* y= 6: .........####......... */
+    0x001e00u, /* y= 7: .........####......... */
+    0x003f00u, /* y= 8: ........######........ */
+    0x003300u, /* y= 9: ........##..##........ */
+    0x003300u, /* y=10: ........##..##........ */
+    0x003300u, /* y=11: ........##..##........ */
+    0x006180u, /* y=12: .......##....##....... */
+    0x006180u, /* y=13: .......##....##....... */
+    0x006180u, /* y=14: .......##....##....... */
+    0x0fe1fcu, /* y=15: ..#######....#######.. */
+    0x0fe1fcu, /* y=16: ..#######....#######.. */
+    0x000000u, /* y=17 */
+    0x000000u, /* y=18 */
+    0x000000u  /* y=19 */
+};
 
 /* Zero-copy sprite bitmap cache for interior focus-box moves (all zero-initialized in .bss). */
 typedef struct {
@@ -74,19 +82,16 @@ typedef struct {
     uint8_t  pad;
 } mf_guide_cache_t;
 
-/* Zero-copy sprite bitmap cache for Sharpness Indicator + N/R badge. */
+/* Zero-copy sprite bitmap cache for Sharpness Peak Indicator. */
 typedef struct {
     const uint8_t *buf;
     uint16_t tw;
     uint16_t th;
     int16_t  fill_px;
     int16_t  peak_px;
-    uint8_t  show_bar;
-    uint8_t  show_nr;
-    uint8_t  ring_dir;
     uint8_t  is_evf;
     uint8_t  valid;
-    uint8_t  pad[3];
+    uint8_t  pad[2];
 } mf_sharp_cache_t;
 
 static mf_guide_cache_t mf_guide_cache;
@@ -103,13 +108,6 @@ void mf_hud_invalidate_guide_cache(void)
     mf_hud_invalidate_caches();
 }
 
-void mf_hud_set_stock_font_blob(const uint8_t *blob, uint32_t size)
-{
-    mf_font_override.blob = blob;
-    mf_font_override.size = size;
-    mf_glyph_cache.valid = 0u;
-}
-
 static uint16_t clamp_u16(int32_t v, int32_t lo, int32_t hi)
 {
     if (hi < lo) hi = lo;
@@ -123,16 +121,6 @@ static uint32_t align4(uint32_t v)
     return (v + 3u) & ~3u;
 }
 
-static inline uint16_t rd_u16(const uint8_t *p)
-{
-    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
-}
-
-static inline uint32_t rd_u32(const uint8_t *p)
-{
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
 
 static int32_t mf_sin_q14(int32_t deg)
 {
@@ -217,11 +205,6 @@ static uint32_t dist_seg_sq_q4(int32_t px, int32_t py,
     return (uint32_t)(dx * dx + dy * dy);
 }
 
-static uint32_t dist_seg_q4(int32_t px, int32_t py, int32_t ax, int32_t ay, int32_t bx, int32_t by)
-{
-    int32_t ex = bx - ax, ey = by - ay;
-    return isqrt_u32(dist_seg_sq_q4(px, py, ax, ay, ex, ey, ex * ex + ey * ey));
-}
 
 static void put_rgba(uint8_t *img, uint32_t w, uint32_t h,
                      int32_t x, int32_t y, uint32_t rgb, uint8_t a)
@@ -456,456 +439,37 @@ static __attribute__((noinline)) void draw_subtle_ring(
     }
 }
 
-/* --- Pure-integer Nikon stock HIF vector glyph rasterizer (Font[20] / Font[18]) --- */
-
-static uint8_t mf_hif_alpha(int32_t acc)
+/* Pure-integer 2 px rounded-octagonal outlined peak waveform icon drawer. */
+static void draw_peak_icon_outlined(uint8_t *img, uint32_t w, uint32_t h,
+                                    uint8_t is_evf)
 {
-    int32_t a = (acc < 0) ? -acc : acc;
-    if (a >= 64) return 255u;
-    return (uint8_t)(a * 4 + (a * (64 - a)) / 32);
-}
+    const uint32_t *rows = is_evf ? k_peak_icon_evf : k_peak_icon_lcd;
+    int32_t iw = is_evf ? 22 : 20;
+    int32_t ih = is_evf ? 20 : 16;
 
-static void mf_hif_trace_edge(mf_hif_scratch_t *sc, int32_t mw, int32_t mh,
-                              int32_t ax, int32_t ay, int32_t bx, int32_t by)
-{
-    int32_t sign = 1;
-    if (ay > by) {
-        int32_t tx = ax, ty = ay;
-        ax = bx; ay = by;
-        bx = tx; by = ty;
-        sign = -1;
-    }
-    int32_t dy = by - ay;
-    if (dy == 0) return;
-    int32_t y_max_sub = mh * 16;
-    int32_t x_max_sub = mw * 16;
-    for (int32_t y = ((ay + 1) & ~3) + 2; y < by; y += 4) {
-        if (y < 0 || y >= y_max_sub) continue;
-        int32_t x = ax + (int32_t)(((int64_t)(bx - ax) * (int64_t)(y - ay)) / (int64_t)dy);
-        if (x < 0) x = 0;
-        if (x >= x_max_sub) continue;
-        int16_t *row = sc->area[y >> 4];
-        int32_t ix = x >> 4;
-        row[ix] = (int16_t)(row[ix] + sign * (16 - (x & 15)));
-        if (ix + 1 < mw) {
-            row[ix + 1] = (int16_t)(row[ix + 1] + sign * (x & 15));
-        }
-    }
-}
-
-static int32_t mf_hif_rd_delta(const uint8_t **p, const uint8_t *end, int is_small)
-{
-    if (is_small) {
-        if (*p >= end) return 0;
-        return (int8_t)(*(*p)++);
-    }
-    if (*p + 2 > end) return 0;
-    int32_t lo = (int32_t)(*(*p)++);
-    int32_t hi = (int32_t)(*(*p)++);
-    return (int16_t)(lo | (hi << 8));
-}
-
-static __attribute__((noinline)) int mf_hif_raster_from_blob(
-    mf_hif_scratch_t *sc,
-    const uint8_t *blob, uint32_t size,
-    uint32_t cp, uint16_t px_size,
-    uint8_t out_a8[MF_HIF_MAX_DIM * MF_HIF_MAX_DIM],
-    uint16_t *out_w, uint16_t *out_h)
-{
-    if (!blob || size < 0x48u || px_size < 8u || px_size > MF_HIF_MAX_DIM) return 0;
-    if (blob[0] != 'h' || blob[1] != 'i' || blob[2] != 'f' || blob[3] != 0x01u) return 0;
-
-    uint16_t flags = rd_u16(blob + 6u);
-    uint16_t asc   = rd_u16(blob + 8u);
-    uint32_t idx_off  = rd_u32(blob + 0x2Cu);
-    uint32_t data_off = rd_u32(blob + 0x30u);
-    uint32_t cmap_off = 0u;
-    if (flags == 0u) {
-        cmap_off = rd_u32(blob + 0x28u);
-    } else if (flags == 6u) {
-        if (0x42u > size) return 0;
-        uint16_t sections = rd_u16(blob + 0x40u);
-        if (sections == 0u) return 0;
-        cmap_off = 0x40u + 6u + 5u * (uint32_t)(sections - 1u);
-    } else {
-        return 0;
-    }
-    if (cmap_off + 2u > size || idx_off + 2u > size || data_off >= size) return 0;
-
-    uint16_t cmap_cnt   = rd_u16(blob + cmap_off);
-    uint16_t idx_ranges = rd_u16(blob + idx_off);
-    if (cmap_off + 2u + (uint32_t)cmap_cnt * 6u > size) return 0;
-
-    int32_t gid = -1;
-    uint32_t lo = 0u, hi = cmap_cnt;
-    const uint8_t *cbase = blob + cmap_off + 2u;
-    while (lo < hi) {
-        uint32_t mid = lo + ((hi - lo) >> 1);
-        const uint8_t *e = cbase + mid * 6u;
-        uint16_t first = rd_u16(e);
-        uint16_t base_gid = rd_u16(e + 2u);
-        uint16_t run = rd_u16(e + 4u);
-        if (cp < first) {
-            hi = mid;
-        } else if (cp >= (uint32_t)first + (uint32_t)run) {
-            lo = mid + 1u;
-        } else {
-            gid = (int32_t)((uint32_t)base_gid + (cp - (uint32_t)first));
-            break;
-        }
-    }
-    if (gid < 0) return 0;
-
-    uint32_t g_off = 0u;
-    uint32_t pos = idx_off + 2u;
-    for (uint16_t r = 0u; r < idx_ranges; ++r) {
-        if (pos + 8u > size) return 0;
-        uint16_t first = rd_u16(blob + pos);
-        uint32_t base  = rd_u32(blob + pos + 2u);
-        uint16_t cnt   = rd_u16(blob + pos + 6u);
-        uint32_t tend  = pos + 8u + (uint32_t)cnt * 2u;
-        if (tend > size) return 0;
-        if ((uint32_t)gid >= first && (uint32_t)gid < (uint32_t)first + (uint32_t)cnt) {
-            uint16_t off = rd_u16(blob + pos + 8u + ((uint32_t)gid - first) * 2u);
-            if (off == 0u && ((uint32_t)gid - first) != 0u) return 0;
-            g_off = data_off + base + (uint32_t)off;
-            break;
-        }
-        pos = tend;
-    }
-    if (!g_off || g_off + 10u > size) return 0;
-
-    const uint8_t *p = blob + g_off;
-    const uint8_t *bend = blob + size;
-    uint16_t fl = rd_u16(p); p += 2;
-    if (fl & 0x0008u) return 0;
-    uint16_t contours = 0u;
-    if (fl & 0x0002u) {
-        if (p + 2 > bend) return 0;
-        contours = rd_u16(p); p += 2;
-    }
-    if (contours == 0u) return 0;
-    if (((fl >> 7) & 3u) == 3u) {
-        if (p + 2 > bend) return 0;
-        p += 2;
-    }
-    if (((fl >> 5) & 3u) == 3u) {
-        if (p + 2 > bend) return 0;
-        p += 2;
-    }
-    if (p + 8 > bend) return 0;
-    p += 8;
-    if (!(fl & 0x0400u)) {
-        if (p + 4 > bend) return 0;
-        p += 4;
-    }
-    if (fl & 0x0200u) {
-        if (p + 2 > bend) return 0;
-        p += 2;
-    }
-    if (p + 2 > bend) return 0;
-
-    uint16_t npts = rd_u16(p);
-    if (npts == 0u) return 0;
-    int wide_ends = (npts > 255u);
-    const uint8_t *ends = p + 2;
-    uint32_t ends_bytes = (uint32_t)(contours - 1u) * (wide_ends ? 2u : 1u);
-    const uint8_t *on = ends + ends_bytes;
-    uint32_t on_bytes = ((uint32_t)npts + 7u) / 8u;
-    const uint8_t *runs_hdr = on + on_bytes;
-    if (runs_hdr + 2 > bend) return 0;
-    uint16_t dcount = rd_u16(runs_hdr);
-    const uint8_t *runs = runs_hdr + 2;
-    const uint8_t *dp = runs + dcount;
-    if (dp > bend) return 0;
-
-    int32_t dim = (int32_t)MF_HIF_MAX_DIM;
-    for (int32_t ry = 0; ry < dim; ++ry) {
-        for (int32_t rx = 0; rx < dim; ++rx) {
-            sc->area[ry][rx] = 0;
-        }
-    }
-
-    int32_t asc_units = (asc > 0u) ? (int32_t)asc : 1760;
-    uint32_t start = 0u, kind = 0u, left = 0u;
-    int32_t x = 0, y = 0;
-
-    for (uint16_t c = 0u; c < contours; ++c) {
-        uint32_t end;
-        if (c + 1u < contours) {
-            end = wide_ends ? ((uint32_t)rd_u16(ends + (uint32_t)c * 2u) + 1u)
-                            : ((uint32_t)ends[c] + 1u);
-        } else {
-            end = npts;
-        }
-        if (end > npts || end < start) break;
-
-        uint32_t cnt = 0u;
-        for (uint32_t i = start; i < end; ++i) {
-            if (left == 0u) {
-                if (runs >= dp) break;
-                kind = *runs++;
-                left = (kind & 63u) + 1u;
-            }
-            --left;
-            x += mf_hif_rd_delta(&dp, bend, (int)(kind & 128u));
-            y += mf_hif_rd_delta(&dp, bend, (int)(kind & 64u));
-            if (cnt < MF_HIF_MAX_PTS) {
-                sc->pt_x[cnt] = (x * (int32_t)px_size + 64) / 128 + 32;
-                sc->pt_y[cnt] = ((asc_units - y) * (int32_t)px_size + 64) / 128 + 32;
-                sc->on_curve[cnt] = (uint8_t)((on[i >> 3] >> (i & 7u)) & 1u);
-                ++cnt;
-            }
-        }
-        start = end;
-        if (cnt < 2u) continue;
-
-        int32_t p0x = sc->pt_x[0];
-        int32_t p0y = sc->pt_y[0];
-        int32_t plx = sc->pt_x[cnt - 1u];
-        int32_t ply = sc->pt_y[cnt - 1u];
-        int32_t first_x, first_y;
-        uint32_t idx0 = 0u;
-        if (sc->on_curve[0]) {
-            first_x = p0x;
-            first_y = p0y;
-            idx0 = 1u;
-        } else if (sc->on_curve[cnt - 1u]) {
-            first_x = plx;
-            first_y = ply;
-        } else {
-            first_x = (plx + p0x) / 2;
-            first_y = (ply + p0y) / 2;
-        }
-
-        int32_t last_x = first_x, last_y = first_y;
-        int32_t ctrl_x = first_x, ctrl_y = first_y;
-        int pending = 0;
-
-        for (uint32_t step = 0u; step <= cnt - idx0; ++step) {
-            int32_t qx, qy;
-            int curve;
-            if (step < cnt - idx0) {
-                uint32_t k = idx0 + step;
-                qx = sc->pt_x[k];
-                qy = sc->pt_y[k];
-                curve = !sc->on_curve[k];
-            } else {
-                qx = first_x;
-                qy = first_y;
-                curve = 0;
-            }
-
-            int32_t dest_x = curve ? ((ctrl_x + qx) / 2) : qx;
-            int32_t dest_y = curve ? ((ctrl_y + qy) / 2) : qy;
-
-            if (pending) {
-                int32_t ax = last_x, ay = last_y;
-                for (int32_t s = 1; s <= 4; ++s) {
-                    int32_t u = 4 - s;
-                    int32_t bx = (last_x * u * u + 2 * ctrl_x * u * s + dest_x * s * s) / 16;
-                    int32_t by = (last_y * u * u + 2 * ctrl_y * u * s + dest_y * s * s) / 16;
-                    mf_hif_trace_edge(sc, dim, dim, ax, ay, bx, by);
-                    ax = bx; ay = by;
-                }
-                last_x = dest_x;
-                last_y = dest_y;
-            } else if (!curve) {
-                mf_hif_trace_edge(sc, dim, dim, last_x, last_y, qx, qy);
-                last_x = qx;
-                last_y = qy;
-            }
-            pending = curve;
-            ctrl_x = qx;
-            ctrl_y = qy;
-        }
-    }
-
-    int32_t min_x = dim, min_y = dim, max_x = -1, max_y = -1;
-    for (int32_t py = 0; py < dim; ++py) {
-        int32_t acc = 0;
-        for (int32_t px = 0; px < dim; ++px) {
-            acc += sc->area[py][px];
-            uint8_t a = mf_hif_alpha(acc);
-            sc->full_a8[py][px] = a;
-            if (a > 0u) {
-                if (px < min_x) min_x = px;
-                if (py < min_y) min_y = py;
-                if (px > max_x) max_x = px;
-                if (py > max_y) max_y = py;
-            }
-        }
-    }
-    if (max_x < min_x || max_y < min_y) return 0;
-
-    uint16_t tw = (uint16_t)(max_x - min_x + 1);
-    uint16_t th = (uint16_t)(max_y - min_y + 1);
-    for (uint16_t ry = 0u; ry < th; ++ry) {
-        for (uint16_t rx = 0u; rx < tw; ++rx) {
-            out_a8[(uint32_t)ry * tw + rx] = sc->full_a8[min_y + ry][min_x + rx];
-        }
-    }
-    *out_w = tw;
-    *out_h = th;
-    return 1;
-}
-
-static void mf_fallback_vector_nr(uint8_t ch, uint16_t px_size,
-                                  uint8_t out_a8[MF_HIF_MAX_DIM * MF_HIF_MAX_DIM],
-                                  uint16_t *out_w, uint16_t *out_h)
-{
-    uint16_t gh = (uint16_t)((px_size * 4u) / 5u);
-    if (gh < 12u) gh = 12u;
-    if (gh > 24u) gh = 24u;
-    uint16_t gw = (uint16_t)((gh * 13u) / 16u);
-    if (gw < 10u) gw = 10u;
-
-    int32_t W = (int32_t)gw * 16;
-    int32_t H = (int32_t)gh * 16;
-    int32_t half_sw = (px_size >= 22u) ? 20 : 17;
-    int32_t pad = half_sw + 4;
-    int32_t xL = pad, xR = W - pad, yT = pad, yB = H - pad;
-    int32_t yM = (yT + yB) / 2;
-
-    for (uint16_t y = 0u; y < gh; ++y) {
-        int32_t py = (int32_t)y * 16 + 8;
-        for (uint16_t x = 0u; x < gw; ++x) {
-            int32_t px = (int32_t)x * 16 + 8;
-            uint32_t d = 0xFFFFu;
-            if (ch == 'N') {
-                uint32_t d1 = dist_seg_q4(px, py, xL, yT, xL, yB);
-                uint32_t d2 = dist_seg_q4(px, py, xR, yT, xR, yB);
-                uint32_t d3 = dist_seg_q4(px, py, xL, yT, xR, yB);
-                d = (d1 < d2) ? d1 : d2;
-                if (d3 < d) d = d3;
-            } else {
-                int32_t xBowl = xR - 20;
-                uint32_t d1 = dist_seg_q4(px, py, xL, yT, xL, yB);
-                uint32_t d2 = dist_seg_q4(px, py, xL, yT, xBowl, yT);
-                uint32_t d3 = dist_seg_q4(px, py, xL, yM, xBowl, yM);
-                uint32_t d4 = dist_seg_q4(px, py, xBowl, yT, xR, (yT + yM) / 2);
-                uint32_t d5 = dist_seg_q4(px, py, xR, (yT + yM) / 2, xBowl, yM);
-                uint32_t d6 = dist_seg_q4(px, py, (xL + xBowl) / 2 + 8, yM, xR, yB);
-                d = d1;
-                if (d2 < d) d = d2;
-                if (d3 < d) d = d3;
-                if (d4 < d) d = d4;
-                if (d5 < d) d = d5;
-                if (d6 < d) d = d6;
-            }
-            int32_t edge = (int32_t)d - half_sw;
-            uint8_t a;
-            if (edge <= -8) {
-                a = 255u;
-            } else if (edge >= 8) {
-                a = 0u;
-            } else {
-                a = (uint8_t)(((8 - edge) * 255) / 16);
-            }
-            out_a8[(uint32_t)y * gw + x] = a;
-        }
-    }
-    *out_w = gw;
-    *out_h = gh;
-}
-
-static void mf_get_stock_glyph_a8(uint8_t ch, uint16_t px_size,
-                                  const uint8_t **out_a8, uint16_t *out_w, uint16_t *out_h)
-{
-    const uint8_t *blob = mf_font_override.blob;
-    uint32_t bsz = mf_font_override.size;
-
-#if defined(__aarch64__) && !defined(V71R7_HOST_TEST) && !defined(MF_HOST_TEST)
-    if (!blob) {
-        const uint64_t *ptrs  = (const uint64_t *)(uintptr_t)MF_STOCK_FONT_PTR_TABLE;
-        const uint32_t *sizes = (const uint32_t *)(uintptr_t)MF_STOCK_FONT_SIZE_TABLE;
-        uint32_t pref[2] = { 20u, 18u };
-        for (uint32_t i = 0u; i < 2u; ++i) {
-            uint64_t va = ptrs[pref[i]];
-            uint32_t sz = sizes[pref[i]];
-            if (va >= UINT64_C(0x40000000) && sz >= 0x48u && sz <= (2u * 1024u * 1024u)) {
-                const uint8_t *cand = (const uint8_t *)(uintptr_t)va;
-                if (cand[0] == 'h' && cand[1] == 'i' && cand[2] == 'f' && cand[3] == 0x01u) {
-                    blob = cand;
-                    bsz = sz;
-                    break;
-                }
-            }
-        }
-    }
-#endif
-
-    if (mf_glyph_cache.valid &&
-        mf_glyph_cache.ch == ch &&
-        mf_glyph_cache.px_size == px_size &&
-        mf_glyph_cache.src_blob == blob &&
-        mf_glyph_cache.src_size == bsz) {
-        *out_a8 = mf_glyph_cache.a8;
-        *out_w = mf_glyph_cache.gw;
-        *out_h = mf_glyph_cache.gh;
-        return;
-    }
-
-    uint16_t gw = 0u, gh = 0u;
-    int ok = 0;
-    if (blob && bsz >= 0x48u) {
-        ok = mf_hif_raster_from_blob(&mf_hif_scratch, blob, bsz, (uint32_t)ch, px_size,
-                                     mf_glyph_cache.a8, &gw, &gh);
-    }
-    if (!ok) {
-        mf_fallback_vector_nr(ch, px_size, mf_glyph_cache.a8, &gw, &gh);
-    }
-    mf_glyph_cache.src_blob = blob;
-    mf_glyph_cache.src_size = bsz;
-    mf_glyph_cache.px_size  = px_size;
-    mf_glyph_cache.ch       = ch;
-    mf_glyph_cache.gw       = gw;
-    mf_glyph_cache.gh       = gh;
-    mf_glyph_cache.valid    = 1u;
-
-    *out_a8 = mf_glyph_cache.a8;
-    *out_w = gw;
-    *out_h = gh;
-}
-
-static void draw_stock_glyph_outlined(uint8_t *img, uint32_t w, uint32_t h,
-                                      int32_t ox, int32_t oy,
-                                      uint8_t ch, uint16_t px_size)
-{
-    const uint8_t *a8 = 0;
-    uint16_t gw = 0u, gh = 0u;
-    mf_get_stock_glyph_a8(ch, px_size, &a8, &gw, &gh);
-    if (!a8 || gw == 0u || gh == 0u) return;
-
-    int32_t ow = (int32_t)gw + 4;
-    int32_t oh = (int32_t)gh + 4;
-    for (int32_t y = 0; y < oh; ++y) {
-        int32_t gy = y - 2;
-        for (int32_t x = 0; x < ow; ++x) {
-            int32_t gx = x - 2;
-            uint32_t fg = (gx >= 0 && gy >= 0 && gx < (int32_t)gw && gy < (int32_t)gh)
-                          ? a8[(uint32_t)gy * gw + (uint32_t)gx] : 0u;
-            uint32_t bg = 0u;
+    /* Pass 1: 2 px pure-black outer halo (dx^2 + dy^2 <= 5) */
+    for (int32_t y = 0; y < ih; ++y) {
+        uint32_t m = rows[y];
+        if (!m) continue;
+        for (int32_t x = 0; x < iw; ++x) {
+            if (((m >> (uint32_t)x) & 1u) == 0u) continue;
             for (int32_t dy = -2; dy <= 2; ++dy) {
-                int32_t ny = gy + dy;
-                if (ny < 0 || ny >= (int32_t)gh) continue;
                 for (int32_t dx = -2; dx <= 2; ++dx) {
-                    int32_t d2 = dx * dx + dy * dy;
-                    if (d2 > 5) continue;
-                    int32_t nx = gx + dx;
-                    if (nx < 0 || nx >= (int32_t)gw) continue;
-                    uint32_t na = a8[(uint32_t)ny * gw + (uint32_t)nx];
-                    if (d2 == 5) na = (na * 180u + 127u) / 255u;
-                    if (na > bg) bg = na;
+                    if (dx * dx + dy * dy <= 5) {
+                        put_rgba(img, w, h, x + dx, y + dy, MF_RGB_BAR_OUTLINE, 0xFFu);
+                    }
                 }
             }
-            if (fg == 0u && bg == 0u) continue;
-            uint32_t out_a = fg + (bg * (255u - fg) + 127u) / 255u;
-            if (out_a > 255u) out_a = 255u;
-            uint32_t c = (out_a > 0u) ? ((fg * 255u + (out_a >> 1)) / out_a) : 0u;
-            if (c > 255u) c = 255u;
-            uint32_t rgb = (c << 16) | (c << 8) | c;
-            put_rgba(img, w, h, ox + x, oy + y, rgb, (uint8_t)out_a);
+        }
+    }
+    /* Pass 2: Pure-white waveform foreground */
+    for (int32_t y = 0; y < ih; ++y) {
+        uint32_t m = rows[y];
+        if (!m) continue;
+        for (int32_t x = 0; x < iw; ++x) {
+            if (((m >> (uint32_t)x) & 1u) != 0u) {
+                put_rgba(img, w, h, x, y, MF_RGB_BAR_FILL, 0xFFu);
+            }
         }
     }
 }
@@ -1030,24 +594,23 @@ void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
      *                              yields to y=298‰ (214..230) when Face Priority badge (160..203, 144..187) is active
      *  - EVF Landscape (1280x960): 240x20 @ y=113‰ (108..128), clears Std EVF R1-R2 (<=100) & Horizon (>=198)
      *  - EVF Portrait  (960x1280): 240x20 @ y=122‰ (156..176), clears Std EVF R1-R3 (<=148) & Face/S&Q/Horizon */
-    uint16_t bar_w  = is_evf ? 210u : 156u;
-    uint16_t bar_h  = is_evf ? 18u  : 14u;
-    uint16_t nr_w   = is_evf ? 22u  : 20u;
-    uint16_t nr_h   = is_evf ? 20u  : 16u;
-    uint16_t nr_gap = is_evf ? 8u   : 6u;
-    int show_nr = (in->sharp_on || in->nr_always) ? 1 : 0;
+    uint16_t bar_w    = is_evf ? 210u : 156u;
+    uint16_t bar_h    = is_evf ? 18u  : 14u;
+    uint16_t icon_w   = is_evf ? 22u  : 20u;
+    uint16_t icon_h   = is_evf ? 20u  : 16u;
+    uint16_t icon_gap = is_evf ? 8u   : 6u;
 
     uint16_t total_w = 0u;
-    uint16_t total_h = bar_h;
+    uint16_t total_h = 0u;
     if (in->sharp_on) {
-        total_w = show_nr ? (uint16_t)(bar_w + nr_gap + nr_w) : bar_w;
-        total_h = show_nr ? ((nr_h > bar_h) ? nr_h : bar_h) : bar_h;
-    } else if (show_nr) {
-        total_w = nr_w;
-        total_h = nr_h;
+        total_w = (uint16_t)(icon_w + icon_gap + bar_w);
+        total_h = (icon_h > bar_h) ? icon_h : bar_h;
     }
     if (total_w > sw) total_w = sw;
-    if (bar_w > total_w && in->sharp_on) bar_w = total_w;
+    if (in->sharp_on && total_w > (uint16_t)(icon_w + icon_gap)) {
+        uint16_t max_bw = (uint16_t)(total_w - icon_w - icon_gap);
+        if (bar_w > max_bw) bar_w = max_bw;
+    }
 
     int32_t sharp_x = ((int32_t)sw - (int32_t)total_w) / 2;
     int32_t max_sx = (sw > total_w) ? (int32_t)(sw - total_w) : 0;
@@ -1064,19 +627,14 @@ void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
     }
     int32_t sharp_y = (int32_t)(((uint32_t)sh * y_permille) / 1000u);
 
-    out->sharp_w = bar_w;
-    out->sharp_h = bar_h;
-    out->sharp_total_w = total_w;
-    out->sharp_total_h = total_h;
-    out->sharp_x = clamp_u16(sharp_x, min_sx, max_sx);
-    out->sharp_y = clamp_u16(sharp_y, 0, (sh > total_h) ? (int32_t)(sh - total_h) : 0);
-    if (in->sharp_on) {
-        out->nr_x = clamp_u16((int32_t)out->sharp_x + (int32_t)bar_w + (int32_t)nr_gap,
-                              0, (sw > nr_w) ? (int32_t)(sw - nr_w) : 0);
-    } else {
-        out->nr_x = out->sharp_x;
-    }
-    out->nr_y = out->sharp_y;
+    out->sharp_w        = bar_w;
+    out->sharp_h        = bar_h;
+    out->sharp_total_w  = total_w;
+    out->sharp_total_h  = total_h;
+    out->sharp_icon_w   = icon_w;
+    out->sharp_icon_gap = icon_gap;
+    out->sharp_x        = clamp_u16(sharp_x, min_sx, max_sx);
+    out->sharp_y        = clamp_u16(sharp_y, 0, (sh > total_h) ? (int32_t)(sh - total_h) : 0);
 
     /* Concentric Focus Guide window locked to focus-box center (clipped at edges) */
     compute_guide_window(in, sw, sh, is_evf, 0, 0,
@@ -1144,7 +702,6 @@ uint32_t mf_hud_dirty_hash(const mf_hud_input_t *in,
         h = (h ^ in->guide_on) * 16777619u;
         h = (h ^ in->sharp_on) * 16777619u;
         h = (h ^ in->ring_dir) * 16777619u;
-        h = (h ^ in->nr_always) * 16777619u;
         h = (h ^ in->face_badge_on) * 16777619u;
     }
     if (snap) {
@@ -1361,12 +918,10 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
     if (!in || !buf || !out_rect || !out_bytes) return 0;
     if (in->screen_w == 0u || in->screen_h == 0u) return 0;
 
-    int show_bar = (in->sharp_on && meter && meter->valid) ? 1 : 0;
-    int show_nr  = (show_bar || in->nr_always) ? 1 : 0;
-    if (!show_bar && !show_nr) return 0;
+    if (!in->sharp_on || !meter || !meter->valid) return 0;
 
     mf_hud_input_t adj = *in;
-    adj.sharp_on = (uint8_t)show_bar;
+    adj.sharp_on = 1u;
     mf_hud_layout_t lay;
     mf_hud_compute_layout(&adj, &lay);
 
@@ -1384,19 +939,17 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
     if (pix_off + img_bytes > cap) return 0;
 
     uint8_t is_evf = effective_evf(in, in->screen_w, in->screen_h);
-    int32_t fill_px = 0;
-    int32_t peak_px = 0;
-    if (show_bar) {
-        int32_t bw = (int32_t)lay.sharp_w;
-        int32_t max_fill = (bw > 14) ? (bw - 14) : 0;
-        fill_px = (max_fill > 0)
-            ? (int32_t)(((uint32_t)max_fill * (uint32_t)meter->fill_q8 + 127u) / 255u) : 0;
-        if (fill_px > max_fill) fill_px = max_fill;
-        uint32_t pk_q8 = (meter->peak_q8 >= meter->fill_q8) ? (uint32_t)meter->peak_q8 : (uint32_t)meter->fill_q8;
-        if (pk_q8 > 255u) pk_q8 = 255u;
-        peak_px = (max_fill > 0) ? (int32_t)(((uint32_t)max_fill * pk_q8 + 127u) / 255u) : 0;
-        if (peak_px > max_fill) peak_px = max_fill;
-    }
+    int32_t bw = (int32_t)lay.sharp_w;
+    int32_t max_fill = (bw > 14) ? (bw - 14) : 0;
+    int32_t fill_px = (max_fill > 0)
+        ? (int32_t)(((uint32_t)max_fill * (uint32_t)meter->fill_q8 + 127u) / 255u) : 0;
+    if (fill_px > max_fill) fill_px = max_fill;
+    uint32_t pk_q8 = (meter->peak_q8 >= meter->fill_q8)
+        ? (uint32_t)meter->peak_q8 : (uint32_t)meter->fill_q8;
+    if (pk_q8 > 255u) pk_q8 = 255u;
+    int32_t peak_px = (max_fill > 0)
+        ? (int32_t)(((uint32_t)max_fill * pk_q8 + 127u) / 255u) : 0;
+    if (peak_px > max_fill) peak_px = max_fill;
 
     FxSceneImage hdr = {
         .width = tw, .height = th, .stride = stride,
@@ -1408,11 +961,8 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
         mf_sharp_cache.buf == buf &&
         mf_sharp_cache.tw == (uint16_t)tw &&
         mf_sharp_cache.th == (uint16_t)th &&
-        mf_sharp_cache.show_bar == (uint8_t)show_bar &&
-        mf_sharp_cache.show_nr == (uint8_t)show_nr &&
         mf_sharp_cache.fill_px == (int16_t)fill_px &&
         mf_sharp_cache.peak_px == (int16_t)peak_px &&
-        mf_sharp_cache.ring_dir == in->ring_dir &&
         mf_sharp_cache.is_evf == is_evf) {
         int hdr_ok = 1;
         for (uint32_t i = 0u; i < (uint32_t)sizeof(hdr); ++i) {
@@ -1436,68 +986,91 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
     uint8_t *pix = buf + pix_off;
     clear_rgba_buf(pix, img_bytes);
 
-    /* Nikon stock Focus Distance bar style (BMP[2396]/BMP[2397] + 0x40420194):
-     * transparent open-top U-bracket + pure-white live bar + 2 px peak-hold tick
-     * inside 2 px pure-black stroke. */
-    if (show_bar) {
-        int32_t bw = (int32_t)lay.sharp_w;
+    /* 1. Left Option A sharp focus-peak waveform icon (2 px white + 2 px black halo) */
+    draw_peak_icon_outlined(pix, tw, th, is_evf);
+
+    /* 2. Nikon stock Focus Distance bar style (BMP[2396]/BMP[2397] + 0x40420194)
+     * shifted right of the peak icon:
+     * - Transparent open-top U-bracket (unbroken 2 px white bottom rail, 1 px inner black gap)
+     * - Pure-white live contrast bar
+     * - Bright green (#22D35E) recent-max peak-hold block (3 px LCD / 4 px EVF, 1 px taller)
+     * - When white fill meets green peak block, ONLY green's single 2 px left black border
+     *   separates white and green; bottom U-bracket white rail is never overwritten. */
+    {
+        int32_t bx = (int32_t)lay.sharp_icon_w + (int32_t)lay.sharp_icon_gap;
         int32_t bh = (int32_t)lay.sharp_h;
         int32_t by = (int32_t)((th > (uint32_t)bh) ? ((th - (uint32_t)bh) >> 1) : 0u);
         int32_t fill_bot = by + bh - 5;
-
-        fill_rect_rgba(pix, tw, th, 0, by, 7, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
-        fill_rect_rgba(pix, tw, th, bw - 7, by, bw, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
-        fill_rect_rgba(pix, tw, th, 0, by + bh - 5, bw, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
-        if (fill_px > 0) {
-            int32_t fx1 = 7 + fill_px + 2;
-            if (fx1 > bw - 5) fx1 = bw - 5;
-            fill_rect_rgba(pix, tw, th, 5, by, fx1, by + bh - 3, MF_RGB_BAR_OUTLINE, 0xFFu);
-        }
+        int32_t tick_w = is_evf ? 4 : 3;
+        int show_tick = (peak_px > 0 && bw > 14 + tick_w) ? 1 : 0;
         int32_t tick_x = 0;
-        int show_tick = (peak_px > fill_px + 2 && bw > 18) ? 1 : 0;
+        int attached = 0;
         if (show_tick) {
-            tick_x = 7 + peak_px - 2;
+            tick_x = 7 + peak_px - tick_w;
             if (tick_x < 7) tick_x = 7;
-            if (tick_x > bw - 9) tick_x = bw - 9;
-            fill_rect_rgba(pix, tw, th, tick_x - 2, by, tick_x + 4, by + bh - 3, MF_RGB_BAR_OUTLINE, 0xFFu);
+            if (tick_x > bw - 7 - tick_w) tick_x = bw - 7 - tick_w;
+            if (fill_px > 0 && (7 + fill_px) >= (tick_x - 2)) {
+                attached = 1;
+            }
         }
 
-        fill_rect_rgba(pix, tw, th, 2, by + 2, 5, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
-        fill_rect_rgba(pix, tw, th, bw - 5, by + 2, bw - 2, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
-        fill_rect_rgba(pix, tw, th, 2, by + bh - 4, bw - 2, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
+        /* Layer 1: Black outer strokes of U-bracket */
+        fill_rect_rgba(pix, tw, th, bx + 0, by, bx + 7, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
+        fill_rect_rgba(pix, tw, th, bx + bw - 7, by, bx + bw, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
+        fill_rect_rgba(pix, tw, th, bx + 0, by + bh - 5, bx + bw, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
+
+        /* Layer 2: Black stroke around white live fill (stops at fill_bot + 1) */
+        if (fill_px > 0) {
+            int32_t fx_end = attached ? tick_x : (7 + fill_px + 2);
+            if (fx_end > bw - 5) fx_end = bw - 5;
+            if (fx_end > 5) {
+                fill_rect_rgba(pix, tw, th, bx + 5, by, bx + fx_end, fill_bot + 1,
+                               MF_RGB_BAR_OUTLINE, 0xFFu);
+            }
+        }
+
+        /* Layer 3: Black outer stroke around green peak marker (stops at fill_bot + 1) */
+        if (show_tick) {
+            int32_t ol_x0 = tick_x - 2;
+            int32_t ol_x1 = tick_x + tick_w + 2;
+            int32_t top_y = (by >= 1) ? (by - 1) : 0;
+            if (ol_x0 < 5) ol_x0 = 5;
+            if (ol_x1 > bw - 5) ol_x1 = bw - 5;
+            fill_rect_rgba(pix, tw, th, bx + ol_x0, top_y, bx + ol_x1, fill_bot + 1,
+                           MF_RGB_BAR_OUTLINE, 0xFFu);
+        }
+
+        /* Layer 4: Unbroken 2 px white U-bracket lines */
+        fill_rect_rgba(pix, tw, th, bx + 2, by + 2, bx + 5, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
+        fill_rect_rgba(pix, tw, th, bx + bw - 5, by + 2, bx + bw - 2, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
+        fill_rect_rgba(pix, tw, th, bx + 2, by + bh - 4, bx + bw - 2, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
+
+        /* Layer 5: White live fill (stops cleanly 2 px left of green block when attached) */
         if (fill_px > 0 && fill_bot > by + 2) {
-            fill_rect_rgba(pix, tw, th, 7, by + 2, 7 + fill_px, fill_bot, MF_RGB_BAR_FILL, 0xFFu);
+            int32_t white_x1 = 7 + fill_px;
+            if (show_tick && white_x1 > tick_x - 2) {
+                white_x1 = tick_x - 2;
+            }
+            if (white_x1 > 7) {
+                fill_rect_rgba(pix, tw, th, bx + 7, by + 2, bx + white_x1, fill_bot,
+                               MF_RGB_BAR_FILL, 0xFFu);
+            }
         }
-        if (show_tick && fill_bot > by + 2) {
-            fill_rect_rgba(pix, tw, th, tick_x, by + 2, tick_x + 2, fill_bot, MF_RGB_BAR_FILL, 0xFFu);
+
+        /* Layer 6: Green recent-max peak marker (1 px taller than live fill, stops at fill_bot) */
+        if (show_tick && fill_bot > by + 1) {
+            fill_rect_rgba(pix, tw, th, bx + tick_x, by + 1, bx + tick_x + tick_w, fill_bot,
+                           MF_RGB_BAR_PEAK, 0xFFu);
         }
     }
 
-    if (show_nr) {
-        uint16_t px_size = is_evf ? 18u : 14u;
-        uint8_t ch = in->ring_dir ? (uint8_t)'R' : (uint8_t)'N';
-        const uint8_t *a8 = 0;
-        uint16_t gw = 0u, gh = 0u;
-        mf_get_stock_glyph_a8(ch, px_size, &a8, &gw, &gh);
-        uint32_t ow = (uint32_t)gw + 4u;
-        uint32_t oh = (uint32_t)gh + 4u;
-        uint32_t bx = show_bar ? (uint32_t)(lay.nr_x - lay.sharp_x) : 0u;
-        uint32_t bw_nr = (tw > bx) ? (tw - bx) : 0u;
-        int32_t ox = (int32_t)bx + (int32_t)((bw_nr > ow) ? ((bw_nr - ow) >> 1) : 0u);
-        int32_t oy = (int32_t)((th > oh) ? ((th - oh) >> 1) : 0u);
-        draw_stock_glyph_outlined(pix, tw, th, ox, oy, ch, px_size);
-    }
-
-    mf_sharp_cache.buf      = buf;
-    mf_sharp_cache.tw       = (uint16_t)tw;
-    mf_sharp_cache.th       = (uint16_t)th;
-    mf_sharp_cache.fill_px  = (int16_t)fill_px;
-    mf_sharp_cache.peak_px  = (int16_t)peak_px;
-    mf_sharp_cache.show_bar = (uint8_t)show_bar;
-    mf_sharp_cache.show_nr  = (uint8_t)show_nr;
-    mf_sharp_cache.ring_dir = in->ring_dir;
-    mf_sharp_cache.is_evf   = is_evf;
-    mf_sharp_cache.valid    = 1u;
+    mf_sharp_cache.buf     = buf;
+    mf_sharp_cache.tw      = (uint16_t)tw;
+    mf_sharp_cache.th      = (uint16_t)th;
+    mf_sharp_cache.fill_px = (int16_t)fill_px;
+    mf_sharp_cache.peak_px = (int16_t)peak_px;
+    mf_sharp_cache.is_evf  = is_evf;
+    mf_sharp_cache.valid   = 1u;
 
     out_rect[0] = lay.sharp_x;
     out_rect[1] = lay.sharp_y;

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Dual-style Radial Focus Guide (Canon EOS R & Focus Ring Turn Hint),
- * Nikon Focus-Distance-style Sharpness Bar, and stock Font[20] N/R glyph composer.
+ * and Nikon Focus-Distance-style Sharpness Peak Bar with left waveform icon.
  */
 #ifndef Z8_MF_HUD_H
 #define Z8_MF_HUD_H
@@ -25,7 +25,7 @@ enum {
 #define MF_RGB_OUTLINE          0x000000u /* 2 px pure-black outer stroke */
 #define MF_RGB_BAR_OUTLINE      0x000000u /* Nikon stock 2 px pure-black outer stroke */
 #define MF_RGB_BAR_FILL         0xFFFFFFu /* Nikon stock pure-white U-bracket & fill */
-#define MF_RGB_NR_BADGE         0xFFFFFFu /* Nikon stock Font[20] white glyph + 2 px black halo */
+#define MF_RGB_BAR_PEAK         MF_RGB_IN_FOCUS /* Bright green recent-max peak-hold marker */
 
 typedef struct {
     uint16_t screen_w;
@@ -39,7 +39,6 @@ typedef struct {
     uint8_t  guide_on;     /* 0 = Off, 1 = Canon, 2 = Focus Ring Turn Hint */
     uint8_t  sharp_on;
     uint8_t  ring_dir;     /* 0 = Nikon (N), 1 = Reversed (R) */
-    uint8_t  nr_always;    /* 0 = Auto, 1 = Always */
     uint8_t  face_badge_on;/* 1 when 60x60 Face Priority badge is displayed on LiveView */
 } mf_hud_input_t;
 
@@ -53,14 +52,11 @@ typedef struct {
     uint16_t sharp_y;
     uint16_t sharp_w;
     uint16_t sharp_h;
-    uint16_t sharp_total_w; /* Covers sharpness bar + N/R badge (or standalone N/R glyph) */
+    uint16_t sharp_total_w; /* Covers left peak icon + gap + sharpness bar */
     uint16_t sharp_total_h;
-    uint16_t nr_x;
-    uint16_t nr_y;
+    uint16_t sharp_icon_w;
+    uint16_t sharp_icon_gap;
 } mf_hud_layout_t;
-
-/* Optional host-test override for Nikon stock HIF font blob (unused on Z8 target). */
-void     mf_hud_set_stock_font_blob(const uint8_t *blob, uint32_t size);
 void     mf_hud_invalidate_guide_cache(void);
 void     mf_hud_invalidate_caches(void);
 uint16_t mf_hud_spread_to_theta_q4(uint8_t style, uint8_t dir, uint16_t spread_q12);

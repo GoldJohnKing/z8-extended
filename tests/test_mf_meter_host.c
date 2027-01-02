@@ -156,10 +156,68 @@ static void test_meter_blurry_stay_low_peak_hold_tick_and_resets(void)
     assert(m.peak_q8 == 0u && m.fill_q8 == 0u);
 }
 
+static void test_sliding_window_peak_and_smooth_descent(void)
+{
+    static uint8_t sharp[128 * 128];
+    static uint8_t mid[128 * 128];
+    static uint8_t blurry[128 * 128];
+
+    make_step_edge(sharp,  128, 128, 40, 160, 0); /* very sharp (~240) */
+    make_step_edge(mid,    128, 128, 40, 160, 2); /* moderate sharpness */
+    make_step_edge(blurry, 128, 128, 40, 160, 8); /* very blurry (~20..50) */
+
+    mf_meter_state_t m;
+    mf_meter_reset(&m);
+    uint32_t t = 5000u;
+
+    /* 1. Hit high peak */
+    for (int k = 0; k < 10; ++k) {
+        t += 70u;
+        assert(mf_meter_step(&m, sharp, 128u, 128u, 128u, 40u, 40u, 48u, 48u, t) == 1);
+    }
+    uint16_t hi_peak = m.peak_q8;
+    assert(hi_peak >= 200u);
+
+    /* 2. Drop to moderate sharpness for ~1.1 s (still inside 2.5 s window -> peak stays hi_peak) */
+    for (int k = 0; k < 16; ++k) {
+        t += 70u;
+        assert(mf_meter_step(&m, mid, 128u, 128u, 128u, 40u, 40u, 48u, 48u, t) == 1);
+    }
+    uint16_t mid_level = m.fill_q8;
+    assert(mid_level < hi_peak - 30u);
+    assert(m.peak_q8 == hi_peak);
+
+    /* 3. Drop to blurry and run past 2.5 s from sharp (while mid is STILL inside the 2.5 s window!):
+     *    peak_q8 must NEVER snap straight down to blurry in 1 tick; it glides smoothly and
+     *    pauses at >= mid_level while mid remains in the sliding window! */
+    uint16_t prev_pk = m.peak_q8;
+    int saw_smooth_step = 0;
+    for (int k = 0; k < 24; ++k) {
+        t += 70u; /* +1.68 s -> sharp aged out (>2.5 s), mid still in window */
+        assert(mf_meter_step(&m, blurry, 128u, 128u, 128u, 40u, 40u, 48u, 48u, t) == 1);
+        assert(m.peak_q8 <= prev_pk);
+        assert((uint32_t)(prev_pk - m.peak_q8) <= 14u); /* Graceful glide, zero sudden snap! */
+        if (m.peak_q8 < prev_pk) saw_smooth_step = 1;
+        prev_pk = m.peak_q8;
+    }
+    assert(saw_smooth_step == 1);
+    assert(m.peak_q8 >= mid_level - 10u); /* Mid plateau respected while inside window */
+
+    /* 4. Continue blurry past another 2.5 s -> glides smoothly all the way down to live fill_q8 */
+    for (int k = 0; k < 55; ++k) {
+        t += 70u;
+        assert(mf_meter_step(&m, blurry, 128u, 128u, 128u, 40u, 40u, 48u, 48u, t) == 1);
+        assert((uint32_t)(prev_pk - m.peak_q8) <= 14u);
+        prev_pk = m.peak_q8;
+    }
+    assert(m.peak_q8 >= m.fill_q8 && m.peak_q8 <= m.fill_q8 + 4u);
+}
+
 int main(void)
 {
     test_scale_space_contrast_invariance_and_noise_rejection();
     test_meter_blurry_stay_low_peak_hold_tick_and_resets();
+    test_sliding_window_peak_and_smooth_descent();
     printf("PASS: test_mf_meter_host\n");
     return 0;
 }

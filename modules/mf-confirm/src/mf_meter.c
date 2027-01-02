@@ -47,14 +47,18 @@ void mf_meter_reset(mf_meter_state_t *m)
     m->peak           = 0u;
     m->last_sample_ms = 0u;
     m->last_valid_ms  = 0u;
-    m->peak_hold_ms   = 0u;
-    m->peak_decay_ms  = 0u;
     m->last_cx        = 0u;
     m->last_cy        = 0u;
     m->last_luma_mean = 0u;
     m->fill_q8        = 0u;
     m->peak_q8        = 0u;
+    m->win_head       = 0u;
+    m->win_count      = 0u;
     m->valid          = 0u;
+    for (uint32_t i = 0u; i < MF_METER_WIN_CAP; ++i) {
+        m->win_ms[i]  = 0u;
+        m->win_val[i] = 0u;
+    }
 }
 
 uint32_t mf_meter_measure_roi_ex(const uint8_t *y_plane, uint16_t w, uint16_t h,
@@ -198,31 +202,51 @@ int mf_meter_step(mf_meter_state_t *m, const uint8_t *y_plane, uint16_t w,
 
     m->score = score;
     if (need_reset) {
-        m->smooth        = score;
-        m->peak_q8       = (uint16_t)score;
-        m->peak_hold_ms  = now_ms;
-        m->peak_decay_ms = now_ms;
+        m->smooth     = (score > 255u) ? 255u : score;
+        m->peak_q8    = (uint16_t)m->smooth;
+        m->win_val[0] = (uint8_t)m->smooth;
+        m->win_ms[0]  = now_ms;
+        m->win_head   = 1u;
+        m->win_count  = 1u;
     } else {
         /* Fast EMA on contrast-normalized sharpness (0..255) */
         m->smooth = (m->smooth * 3u + score + 2u) >> 2;
         if (m->smooth > 255u) m->smooth = 255u;
 
-        if ((uint16_t)m->smooth >= m->peak_q8) {
-            m->peak_q8       = (uint16_t)m->smooth;
-            m->peak_hold_ms  = now_ms;
-            m->peak_decay_ms = now_ms;
-        } else if (meter_elapsed_ms(now_ms, m->peak_hold_ms) >= MF_METER_PEAK_HOLD_MS) {
-            /* Decay peak-hold tick DOWNWARD toward fill_q8 (~3 s full decay, never lifting fill_q8) */
-            uint32_t dt_dec = meter_elapsed_ms(now_ms, m->peak_decay_ms);
-            if (dt_dec >= MF_METER_PEAK_DECAY_MS) {
-                uint32_t steps = (dt_dec * 3u) / MF_METER_PEAK_DECAY_MS;
-                if (steps < 1u) steps = 1u;
-                if (m->peak_q8 > (uint16_t)m->smooth + steps) {
-                    m->peak_q8 = (uint16_t)(m->peak_q8 - steps);
-                } else {
-                    m->peak_q8 = (uint16_t)m->smooth;
-                }
-                m->peak_decay_ms = now_ms;
+        /* Push current smoothed value into the sliding time-window ring buffer */
+        uint8_t wi = m->win_head;
+        m->win_val[wi] = (uint8_t)m->smooth;
+        m->win_ms[wi]  = now_ms;
+        m->win_head    = (uint8_t)((wi + 1u < MF_METER_WIN_CAP) ? (wi + 1u) : 0u);
+        if (m->win_count < MF_METER_WIN_CAP) {
+            m->win_count = (uint8_t)(m->win_count + 1u);
+        }
+
+        /* Compute true sliding-window maximum over [now_ms - MF_METER_PEAK_WIN_MS, now_ms] */
+        uint16_t win_max = (uint16_t)m->smooth;
+        for (uint32_t i = 0u; i < (uint32_t)m->win_count; ++i) {
+            if (meter_elapsed_ms(now_ms, m->win_ms[i]) <= MF_METER_PEAK_WIN_MS) {
+                uint16_t v = (uint16_t)m->win_val[i];
+                if (v > win_max) win_max = v;
+            }
+        }
+
+        /* Instant upward tracking; graceful rate-limited glide downward as older peaks age out */
+        if (win_max >= m->peak_q8) {
+            m->peak_q8 = win_max;
+        } else {
+            uint32_t dt = meter_elapsed_ms(now_ms, m->last_sample_ms);
+            if (dt > 250u) dt = 250u;
+            uint32_t max_drop = (dt * MF_METER_PEAK_FALL_STEP + (MF_METER_CADENCE_MS >> 1))
+                                / MF_METER_CADENCE_MS;
+            if (max_drop < 1u) max_drop = 1u;
+            if (m->peak_q8 > win_max + max_drop) {
+                m->peak_q8 = (uint16_t)(m->peak_q8 - max_drop);
+            } else {
+                m->peak_q8 = win_max;
+            }
+            if (m->peak_q8 < (uint16_t)m->smooth) {
+                m->peak_q8 = (uint16_t)m->smooth;
             }
         }
     }

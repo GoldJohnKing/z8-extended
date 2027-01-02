@@ -103,7 +103,7 @@ static void test_trap_focus_export_debounce_rollover_and_shutdown_resume(void)
     assert(unpack_trap_state(&g) == MF_TRAP_DEFOCUSED);
 
     /* Global apply + 32-bit now_ms wraparound in z8_mf_confirm_get_state() */
-    uint8_t cfg[5] = { 1u, 1u, 0u, 1u, 0u };
+    uint8_t cfg[4] = { 1u, 1u, 0u, 1u };
     mf_confirm_apply(cfg);
     assert(mf_confirm_enabled_flag == 1u);
     assert(mf_confirm_get_cfg(MF_CFG_MASTER) == 1u);
@@ -130,7 +130,7 @@ static void test_trap_focus_export_debounce_rollover_and_shutdown_resume(void)
     mf_confirm_set_shutdown(0u);
     assert(mf_confirm_enabled_flag == 1u);
 
-    uint8_t off[5] = { 0u, 0u, 0u, 0u, 0u };
+    uint8_t off[4] = { 0u, 0u, 0u, 0u };
     mf_confirm_apply(off);
     assert(mf_confirm_enabled_flag == 0u);
 }
@@ -140,7 +140,7 @@ static void *tsan_writer_thread(void *arg)
     uint32_t tid = (uint32_t)(uintptr_t)arg;
     for (uint32_t i = 0u; i < 4000u; ++i) {
         if (tid == 0u) {
-            uint8_t cfg[5] = { (uint8_t)(i & 1u), 1u, 1u, (uint8_t)((i >> 1) & 1u), 0u };
+            uint8_t cfg[4] = { (uint8_t)(i & 1u), 1u, 1u, (uint8_t)((i >> 1) & 1u) };
             mf_confirm_apply(cfg);
             mf_confirm_set_shutdown((i & 15u) == 0u ? 1u : 0u);
         } else {
@@ -179,7 +179,7 @@ static void test_tsan_concurrent_gate_and_export(void)
     pthread_join(r0, NULL);
     pthread_join(r1, NULL);
     mf_confirm_set_shutdown(0u);
-    uint8_t off[5] = { 0u, 0u, 0u, 0u, 0u };
+    uint8_t off[4] = { 0u, 0u, 0u, 0u };
     mf_confirm_apply(off);
 }
 

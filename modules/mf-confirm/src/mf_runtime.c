@@ -82,6 +82,7 @@ typedef struct {
     uint32_t            last_sharp_tok;
     uint32_t            last_lens_type;
     int32_t             last_lens_per_mm;
+    uint32_t            last_af_area;
     uint16_t            last_vw;
     uint16_t            last_vh;
     uint16_t            disp_theta_q4;
@@ -114,6 +115,8 @@ typedef struct {
     Z8Layer0YPlane y_plane;
     int      y_plane_still_valid;
     uint8_t  face_badge_on;
+    uint8_t  af_manual_override;
+    uint32_t af_area;
 } mf_runtime_host_env_t;
 
 extern mf_runtime_host_env_t mf_runtime_host_env;
@@ -183,14 +186,41 @@ static void mf_meter_copy(mf_meter_state_t *dst, const mf_meter_state_t *src)
     dst->peak           = src->peak;
     dst->last_sample_ms = src->last_sample_ms;
     dst->last_valid_ms  = src->last_valid_ms;
-    dst->peak_hold_ms   = src->peak_hold_ms;
-    dst->peak_decay_ms  = src->peak_decay_ms;
     dst->last_cx        = src->last_cx;
     dst->last_cy        = src->last_cy;
     dst->last_luma_mean = src->last_luma_mean;
     dst->fill_q8        = src->fill_q8;
     dst->peak_q8        = src->peak_q8;
+    dst->win_head       = src->win_head;
+    dst->win_count      = src->win_count;
     dst->valid          = src->valid;
+    for (uint32_t i = 0u; i < MF_METER_WIN_CAP; ++i) {
+        dst->win_ms[i]  = src->win_ms[i];
+        dst->win_val[i] = src->win_val[i];
+    }
+}
+
+/* Nikon Z8 prop 0x4000013c (0x0A03B992B0): hardware-verified 1 whenever AF-S/AF-C
+ * temporary manual focus ring override (a14) is active, even if a13 Peaking is Off;
+ * immediately clears to 0 on AF half-press return. */
+static uint32_t mf_read_af_manual_override(void)
+{
+#ifndef V71R7_HOST_TEST
+    return (*(const volatile uint32_t *)(uintptr_t)Z8_DRAM_AF_MANUAL_OVERRIDE_VA != 0u) ? 1u : 0u;
+#else
+    return mf_runtime_host_env.af_manual_override ? 1u : 0u;
+#endif
+}
+
+/* Unified Photo + Video active AF-Area mode (0x0A038FAAC0 + 0x119C, written every AF cycle
+ * by 0x40E19200 via 0x40E0DD60): 6 = Auto-area AF (no user-movable focus point). */
+static uint32_t mf_read_af_area(void)
+{
+#ifndef V71R7_HOST_TEST
+    return *(const volatile uint32_t *)(uintptr_t)Z8_DRAM_MF_AF_AREA_VA;
+#else
+    return mf_runtime_host_env.af_area;
+#endif
 }
 
 static uint8_t mf_read_stock_f8_reverse_ring(void)
@@ -333,6 +363,7 @@ void mf_confirm_plane3_observe_c(uint32_t disp_sel, const void *af_frame)
     (void)disp_sel;
     if (!mf_rt_system_ready() || mf_confirm_is_shutdown()) return;
     if (mf_confirm_get_cfg(MF_CFG_GUIDE) == 0u && mf_confirm_get_cfg(MF_CFG_SHARP) == 0u) return;
+    if (mf_read_af_area() == Z8_MF_AF_AREA_AUTO) return;
     if (!mf_valid_ram_ptr((uintptr_t)af_frame, 0x38u, 8u)) return;
 
     const uint8_t *f = (const uint8_t *)af_frame;
@@ -403,9 +434,9 @@ void mf_confirm_pdaf_observe_c(uintptr_t arg_x0, uintptr_t arg_x1, uint32_t ret_
     uintptr_t camera = *(const volatile uintptr_t *)arg_x0;
     if (!mf_valid_ram_ptr(camera, 0x11C0u, 8u)) return;
 
-    /* Fast exit in AF modes (0x1198 != 0) */
+    /* Fast exit in pure AF modes (allow pure MF or AF+M/A temporary manual ring override) */
     uint32_t mf_mode = *(const volatile uint32_t *)(camera + Z8_MF_CAM_MF_MODE_OFF);
-    if (mf_mode != 0u) return;
+    if (mf_mode != 0u && mf_read_af_manual_override() == 0u) return;
 
     uint32_t verdict        = *(const volatile uint32_t *)(arg_x0 + 8u);
     int32_t  defocus_signed = *(const volatile int32_t *)(arg_x0 + 12u);
@@ -440,7 +471,7 @@ void mf_confirm_pdaf_observe_c(uintptr_t arg_x0, uintptr_t arg_x1, uint32_t ret_
      * swap POS (2, right arrow) <-> NEG (3, left arrow) in *arg_x1 so Nikon's stock
      * bottom-left rangefinder matches the non-CPU mechanical lens ring direction.
      * CPU lenses (lens_type != 0) are never modified here. */
-    if (lens_type == 0u &&
+    if (mf_mode == 0u && lens_type == 0u &&
         __atomic_load_n(&mf_confirm_enabled_flag, __ATOMIC_ACQUIRE) != 0u &&
         mf_confirm_get_cfg(MF_CFG_RING_DIR) == 1u) {
         if (dir_raw == Z8_MF_RAW_POS) {
@@ -580,6 +611,14 @@ static uint8_t mf_read_cam_pose(void)
 static void mf_resolve_focus_box(uint16_t vw, uint16_t vh, uint8_t cam_pose,
                                  uint16_t *bx, uint16_t *by, uint16_t *bw, uint16_t *bh)
 {
+    /* In Auto-area AF (Photo or Video), there is no user-movable focus point:
+     * always center the Focus Guide at the exact screen center instead of clinging
+     * to a stale box or grid coordinate from a previous AF-area mode. */
+    if (mf_read_af_area() == Z8_MF_AF_AREA_AUTO) {
+        mf_hud_project_af_box(2048, 2048, 240, 260, vw, vh, cam_pose, bx, by, bw, bh);
+        return;
+    }
+
     uint32_t primary = (vw >= 1200u || vh >= 1200u) ? 1u : 0u;
     if (mf_read_plane3_box_slot(primary, vw, vh, cam_pose, bx, by, bw, bh)) {
         return;
@@ -650,11 +689,21 @@ static void mf_resolve_raw_focus_box(uint16_t vw, uint16_t vh,
                                      int32_t *rdw, int32_t *rdh)
 {
     uint32_t primary = (vw >= 1200u || vh >= 1200u) ? 1u : 0u;
-    if (mf_read_plane3_raw_slot(primary, rx, ry, rw, rh, rdw, rdh)) return;
-    if (mf_read_plane3_raw_slot(primary ^ 1u, rx, ry, rw, rh, rdw, rdh)) return;
-
     int32_t dw = (primary == 1u) ? 1280 : 1024;
     int32_t dh = (primary == 1u) ? 960  : 682;
+
+    if (mf_read_af_area() == Z8_MF_AF_AREA_AUTO) {
+        *rx = (dw >> 1) - 24;
+        *ry = (dh >> 1) - 24;
+        *rw = 48;
+        *rh = 48;
+        *rdw = dw;
+        *rdh = dh;
+        return;
+    }
+
+    if (mf_read_plane3_raw_slot(primary, rx, ry, rw, rh, rdw, rdh)) return;
+    if (mf_read_plane3_raw_slot(primary ^ 1u, rx, ry, rw, rh, rdw, rdh)) return;
     int32_t cx = dw >> 1;
     int32_t cy = dh >> 1;
 #ifndef V71R7_HOST_TEST
@@ -793,7 +842,7 @@ static void mf_reset_worker_cache(void)
     /* Keep mf_plane3_slots and mf_pdaf_slot strictly single-writer (hook threads only). */
 }
 
-static __attribute__((noinline)) void mf_ingest_pdaf_tick(mf_worker_state_t *wk, uint32_t now_ms)
+static __attribute__((noinline)) void mf_ingest_pdaf_tick(mf_worker_state_t *wk, uint32_t mf_mode, uint32_t now_ms)
 {
     mf_pdaf_slot_t pdaf;
     uint32_t cycle_seq = 0u;
@@ -849,7 +898,11 @@ static __attribute__((noinline)) void mf_ingest_pdaf_tick(mf_worker_state_t *wk,
     wk->last_lens_per_mm = lens_per_mm;
 
     if (pdaf_rc >= 0) {
-        mf_confirm_update_trap_state(&mf_confirm_gate_state, in_focus, dir_raw, now_ms);
+        if (mf_mode == 0u) {
+            mf_confirm_update_trap_state(&mf_confirm_gate_state, in_focus, dir_raw, now_ms);
+        } else {
+            mf_confirm_update_trap_state(&mf_confirm_gate_state, 0u, Z8_MF_RAW_NONE, now_ms);
+        }
         if (got_pdaf) {
             mf_signal_eval_route_b_sync(&wk->filter, cycle_seq, dir_raw, in_focus,
                                         defocus, thresh, sample_ms, now_ms, &wk->target_snap);
@@ -955,9 +1008,8 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
     uint8_t master_on = mf_confirm_get_cfg(MF_CFG_MASTER);
     uint8_t guide_on  = mf_confirm_get_cfg(MF_CFG_GUIDE);
     uint8_t sharp_on  = mf_confirm_get_cfg(MF_CFG_SHARP);
-    uint8_t nr_always = mf_confirm_get_cfg(MF_CFG_NR_ALWAYS);
 
-    if (!master_on && !guide_on && !sharp_on && !nr_always) {
+    if (!master_on && !guide_on && !sharp_on) {
         mf_reset_worker_cache();
         return 0u;
     }
@@ -969,9 +1021,12 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
 #endif
     uint32_t now_ms = mf_rt_now_ms();
 
-    /* Focus Guide and Sharpness Indicator run in MF mode on both CPU and non-CPU lenses.
-     * In AF-S / AF-C (mf_mode != 0), stay completely hidden and reset Trap Focus state. */
-    if (mf_mode != 0u) {
+    uint32_t af_ma = mf_read_af_manual_override();
+
+    /* Focus Guide and Sharpness Indicator run in MF mode (mf_mode == 0) AND during
+     * AF-S/AF-C temporary manual focus ring override (a14, 0x0A03B992B0 != 0).
+     * In pure AF (mf_mode != 0 && af_ma == 0), stay hidden and reset Trap Focus state. */
+    if (mf_mode != 0u && af_ma == 0u) {
         mf_confirm_update_trap_state(&mf_confirm_gate_state, 0u, Z8_MF_RAW_NONE, now_ms);
         mf_reset_worker_cache();
         return 0u;
@@ -981,9 +1036,9 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
 
     /* Step 1: Full-rate (5 ms poll) synchronous PDAF ingestion BEFORE any HUD present
      * throttle so zero 60/120 Hz PDAF cycles are ever dropped by the 30 Hz display cadence. */
-    mf_ingest_pdaf_tick(wk, now_ms);
+    mf_ingest_pdaf_tick(wk, mf_mode, now_ms);
 
-    if (!guide_on && !sharp_on && !nr_always) {
+    if (!guide_on && !sharp_on) {
         wk->last_guide_tok = 0u;
         wk->last_sharp_tok = 0u;
         return 0u;
@@ -999,7 +1054,9 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
                     ((p3_seq1 & 1u) == 0u && p3_seq1 != wk->last_p3_seq[1])) ? 1 : 0;
     uint8_t tdir = wk->target_snap.valid ? (uint8_t)wk->target_snap.dir : (uint8_t)MF_GUIDE_DIR_NONE;
     int dir_changed = (wk->disp_init && (tdir != wk->disp_dir || guide_on != wk->disp_style)) ? 1 : 0;
-    int pose_changed = (wk->has_poll && cam_pose != wk->last_cam_pose) ? 1 : 0;
+    uint32_t cur_af_area = mf_read_af_area();
+    int pose_changed = (wk->has_poll && (cam_pose != wk->last_cam_pose ||
+                                         cur_af_area != wk->last_af_area)) ? 1 : 0;
 
     if (wk->has_poll && wk->last_vw == (uint16_t)vw && wk->last_vh == (uint16_t)vh && !pose_changed) {
         uint32_t dt_poll = mf_elapsed_ms(now_ms, wk->last_poll_ms);
@@ -1024,6 +1081,7 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
     wk->last_vw       = (uint16_t)vw;
     wk->last_vh       = (uint16_t)vh;
     wk->last_cam_pose = cam_pose;
+    wk->last_af_area  = cur_af_area;
     wk->has_poll      = 1u;
 
     uint16_t bx = 0u, by = 0u, bw = 0u, bh = 0u;
@@ -1054,7 +1112,6 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
     in.guide_on     = guide_on;
     in.sharp_on     = sharp_on;
     in.ring_dir      = eff_ring_dir;
-    in.nr_always     = nr_always;
 #ifdef V71R7_HOST_TEST
     in.face_badge_on = mf_runtime_host_env.face_badge_on ? 1u : 0u;
 #else
@@ -1069,18 +1126,16 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
     if (guide_on == MF_GUIDE_STYLE_CANON || guide_on == MF_GUIDE_STYLE_TURN_HINT) {
         mf_hud_input_t gin = in;
         gin.sharp_on = 0u;
-        gin.nr_always = 0u;
         gin.face_badge_on = 0u;
         guide_tok = mf_hud_dirty_hash(&gin, &snap, NULL) | 1u;
     }
 
     uint32_t sharp_tok = 0u;
-    int show_bar = (sharp_on && wk->meter.valid) ? 1 : 0;
-    int show_nr  = (show_bar || nr_always) ? 1 : 0;
-    if (show_bar || show_nr) {
+    if (sharp_on && wk->meter.valid) {
         mf_hud_input_t sin = in;
-        sin.sharp_on = (uint8_t)show_bar;
+        sin.sharp_on = 1u;
         sin.guide_on = 0u;
+        sin.ring_dir = 0u;
         sin.box_x = 0u; sin.box_y = 0u; sin.box_w = 0u; sin.box_h = 0u;
         sharp_tok = mf_hud_dirty_hash(&sin, NULL, &wk->meter) | 1u;
     }

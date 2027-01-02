@@ -45,10 +45,6 @@
       {
         "key": "ring_dir",
         "max": 1
-      },
-      {
-        "key": "nr_badge_always",
-        "max": 1
       }
     ]
   },
@@ -162,35 +158,6 @@
             "sc": "反向 (R)",
             "tc": "反向 (R)",
             "ja": "反転 (R)"
-          }
-        ]
-      },
-      {
-        "key": "nr_badge_always",
-        "title": {
-          "en": "Show N/R Badge",
-          "sc": "显示 N/R 标记",
-          "tc": "顯示 N/R 標記",
-          "ja": "N/Rマーク表示"
-        },
-        "help": {
-          "en": "Auto: show N/R beside the sharpness\nindicator when active.\nAlways: always show N or R in MF.",
-          "sc": "自动：随合焦锐度指示器一同显示。\n始终：在 MF 模式下始终显示 N 或 R。",
-          "tc": "自動：隨合焦銳度指示器一同顯示。\n始終：在 MF 模式下始終顯示 N 或 R。",
-          "ja": "自動：鮮鋭度バーと合わせて表示。\n常時：MF中は常にN/Rを表示します。"
-        },
-        "choices": [
-          {
-            "en": "Auto",
-            "sc": "自动",
-            "tc": "自動",
-            "ja": "自動"
-          },
-          {
-            "en": "Always",
-            "sc": "始终",
-            "tc": "始終",
-            "ja": "常時"
           }
         ]
       }

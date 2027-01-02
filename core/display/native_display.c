@@ -441,12 +441,12 @@ enum { PAINT_IDLE, PAINT_BUSY, PAINT_ARMED };
  * state (e.g. stroke parameters) it chooses to change. */
 static FxResult paint_vg(FxNativeDisplay *disp)
 {
-    static const uint32_t keys[] = {
+    static const uint16_t keys[] = {
         Z8_VG_IMAGE_QUALITY, Z8_VG_BLEND_MODE, Z8_VG_IMAGE_MODE,
         Z8_VG_MASKING, Z8_VG_COLOR_TRANSFORM, Z8_VG_SCISSORING
     };
-    static const int32_t defaults[] = {
-        1, Z8_VG_BLEND_SRC_OVER, Z8_VG_DRAW_IMAGE_NORMAL, 0, 0, 0
+    static const uint16_t defaults[] = {
+        1u, Z8_VG_BLEND_SRC_OVER, Z8_VG_DRAW_IMAGE_NORMAL, 0u, 0u, 0u
     };
     static const uint32_t identity[9] = {
         Z8_VG_F32_ONE, 0, 0, 0, Z8_VG_F32_ONE, 0, 0, 0, Z8_VG_F32_ONE

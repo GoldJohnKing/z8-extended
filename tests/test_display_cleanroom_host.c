@@ -150,7 +150,14 @@ static uint32_t mock_ext_draw(void *surf, void *a, void *b) {
     return cb ? cb(g_inserted_obj, NULL) : 1u;
 }
 static uint32_t g_dead_paint, g_dead_paint_err, g_zero_paint_err, g_pending_err;
+#if defined(Z8_UI_DIRECT_PAINT) && Z8_UI_DIRECT_PAINT
+static uint32_t g_paint_vg_err;
+#endif
 static uint32_t g_vg_err_calls, g_set_paint_zero_calls;
+static void mock_vg_raise(uint32_t err) {
+    /* OpenVG 1.1 sticky oldest error: ignore subsequent errors until vgGetError() clears it. */
+    if (err && !g_pending_err) g_pending_err = err;
+}
 static uint32_t mock_vg_err(void) {
     ++g_vg_err_calls;
     uint32_t e = g_pending_err;
@@ -214,12 +221,12 @@ static void mock_vg_set_paint(uint32_t p, uint32_t m) {
     if (p == 0u) {
         ++g_set_paint_zero_calls;
         if (g_zero_paint_err) {
-            g_pending_err = g_zero_paint_err;
+            mock_vg_raise(g_zero_paint_err);
             return;
         }
     }
     if (p && p == g_dead_paint) {
-        g_pending_err = g_dead_paint_err ? g_dead_paint_err : 0x1000u;
+        mock_vg_raise(g_dead_paint_err ? g_dead_paint_err : 0x1000u);
     } else {
         g_fill_paint = p;
     }
@@ -660,6 +667,10 @@ static FxResult probe_paint(void *context, const ZpPaintTarget *t) {
     t->vg->vgSetPaint(11, 2);
     t->vg->vgSetfv(0x1121, 4, data);
     t->vg->vgClear(r.x, r.y, r.w, r.h);
+    if (g_paint_vg_err) {
+        mock_vg_raise(g_paint_vg_err);
+        g_paint_vg_err = 0u;
+    }
     return p->paint_rc;
 }
 
@@ -849,6 +860,28 @@ static void test_direct_paint(void) {
     assert(g_set_paint_zero_calls == 0u && g_fill_paint == 11u);
     g_dead_paint = 0u;
     g_dead_paint_err = 0u;
+    /* 5. Render-phase sticky error (0x1005) + dead caller paint (0x1000): render error is
+     * drained after vgFinish so dead paint still recovers to 0u while preserving 0x1005. */
+    bind_probe(&p);
+    g_fill_paint = saved_direct_paint;
+    g_dead_paint = saved_direct_paint;
+    g_dead_paint_err = 0x1000u;
+    g_paint_vg_err = 0x1005u;
+    g_set_paint_zero_calls = 0u;
+    assert(zp_native_present(n, p.page, &p.session, &p.view, p.now) == FX_IO);
+    assert(p.paints == ++paints && !g_inserted_obj && n->display.error == 0x1005u);
+    assert(g_fill_paint == 0u && g_set_paint_zero_calls == 1u);
+    g_dead_paint = 0u;
+    g_dead_paint_err = 0u;
+    /* 6. Direct default-paint (fill == 0u) restore error is captured by trailing restore_err. */
+    bind_probe(&p);
+    g_fill_paint = 0u;
+    g_zero_paint_err = 0x1003u;
+    g_set_paint_zero_calls = 0u;
+    assert(zp_native_present(n, p.page, &p.session, &p.view, p.now) == FX_IO);
+    assert(p.paints == ++paints && !g_inserted_obj && n->display.error == 0x1003u);
+    assert(g_set_paint_zero_calls == 1u);
+    g_zero_paint_err = 0u;
     g_fill_paint = saved_direct_paint;
     const int32_t invalid[] = {-4, 3, 132};
     for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; ++i) {

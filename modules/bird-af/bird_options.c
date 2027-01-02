@@ -22,6 +22,7 @@ enum { LIMITER = 0x0400231E, LIMITER_THERE = 0x04002D3A, LENS_IS = 0x04002D18, L
 enum { VR_MODE = 0x0700067B, VR_STAYS = 300 };
 enum { LIVE_VIEW_PAGE = 0x5D7, VIEW_KIND = 0x54, VIEW_STATE = 0xD0, VIEW_OF_PHOTOS = 3, VIEW_SHOWN = 1 };
 enum { SPEED_KEPT = 0x3F, LENS_BUTTONS = 16 };
+enum { PRE_RELEASE_SET = 0x02001C11u, SCREEN_CHANGED_SET = 0x2564u };
 
 static uint32_t read(uint32_t id) { return (uint32_t)STOCK(READ_SETTING, id); }
 static void set(uint32_t id, uint32_t value) { (void)STOCK(SET_SETTING, id, value); }
@@ -178,12 +179,23 @@ static void reads_keys(void)
     }
 }
 
+static void obey_burst_pre(void)
+{
+    if (releases() || (word(HALF_KEY) & 1))
+        return;
+    if (z8_burst_precapture_apply_toggle()) {
+        changed(PRE_RELEASE_SET);
+        changed(SCREEN_CHANGED_SET);
+    }
+}
+
 void z8_bird_af_tick(void)
 {
     obey_areas();
     obey_limits();
     obey_vr();
     reads_keys();
+    obey_burst_pre();
     bird_obey_c120();
     bird_obey_sign();
 }
@@ -225,7 +237,9 @@ static void pressed(uint32_t key)
     }
     if (key == Z8_BIRD_KEY_C120)
         asks_for_c120();
-    if (key == Z8_BIRD_KEY_BIRDS || key == Z8_BIRD_KEY_C120 || !on)
+    if (key == Z8_BIRD_KEY_BURST_PRE)
+        (void)z8_burst_precapture_request_toggle();
+    if (key == Z8_BIRD_KEY_BIRDS || key == Z8_BIRD_KEY_C120 || key == Z8_BIRD_KEY_BURST_PRE || !on)
         return;
     ext_cfg_bird_get(&o);
     if (key == Z8_BIRD_KEY_FLIGHT)

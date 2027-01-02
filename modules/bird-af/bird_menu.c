@@ -58,6 +58,8 @@ static const Z8Text keys[2 * (Z8_BIRD_KEYS - 1)] = {
     LABEL4("120 AF readings a second in bursts on or off.", "开启或关闭连拍时每秒 120 次对焦。", "開啟或關閉連拍時每秒 120 次對焦。", "連写中の毎秒 120 回の AF をオン/オフします。"),
     LABEL4("C120 on/off", "C120 开/关", "C120 開/關", "C120 ON/OFF"),
     LABEL4("C120, press again for the release mode before.", "按一下切换到 C120，再按一下恢复原来的释放模式。", "按一下切換到 C120，再按一下恢復原來的釋放模式。", "押すと C120、もう一度押すと元のレリーズモードに戻ります。"),
+    LABEL4("CL/CH pre-capture", "CL/CH 预拍开关", "CL/CH 預拍開關", "CL/CH プリキャプチャ切替"),
+    LABEL4("CL/CH RAW pre-capture on or off (needs d3 On).", "开启或关闭 CL/CH RAW 预拍摄（需开启原厂 d3）。", "開啟或關閉 CL/CH RAW 預拍攝（需開啟原廠 d3）。", "CL/CH RAW プリキャプチャをオン/オフ（純正 d3 ON 必要）。"),
 };
 
 static const Z8Text flights[STEPS] = {

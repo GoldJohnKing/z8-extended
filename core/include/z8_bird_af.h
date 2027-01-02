@@ -22,7 +22,8 @@ enum {                                                  /* switches */
 };
 enum {
     Z8_BIRD_KEY_NONE, Z8_BIRD_KEY_BIRDS, Z8_BIRD_KEY_FLIGHT, Z8_BIRD_KEY_DYNAMIC, Z8_BIRD_KEY_LIMITER,
-    Z8_BIRD_KEY_SINGLE, Z8_BIRD_KEY_3D, Z8_BIRD_KEY_FTZ_RATE, Z8_BIRD_KEY_FULL_RATE, Z8_BIRD_KEY_BURST, Z8_BIRD_KEY_C120, Z8_BIRD_KEYS
+    Z8_BIRD_KEY_SINGLE, Z8_BIRD_KEY_3D, Z8_BIRD_KEY_FTZ_RATE, Z8_BIRD_KEY_FULL_RATE, Z8_BIRD_KEY_BURST, Z8_BIRD_KEY_C120,
+    Z8_BIRD_KEY_BURST_PRE, Z8_BIRD_KEYS
 };
 struct z8_bird_options {
     uint8_t flight;
@@ -40,13 +41,27 @@ static inline int z8_bird_switch(const struct z8_bird_options *o, uint32_t which
     return !(o->switches & which) != !!(Z8_BIRD_OFF_AT_FIRST & which);
 }
 
-/* A card of newer firmware may name a function that this one does not know. Single-point AF belongs to SPAF where that is built in. */
+/* Exports of modules/burst-precapture (resolved to 0 stubs by zone.py when omitted from the build). */
+#ifdef V71R7_HOST_TEST
+static inline uint32_t z8_burst_precapture_available(void) { return 1u; }
+static inline uint32_t z8_burst_precapture_request_toggle(void) { return 0u; }
+static inline uint32_t z8_burst_precapture_apply_toggle(void) { return 0u; }
+#else
+uint32_t z8_burst_precapture_available(void);
+uint32_t z8_burst_precapture_request_toggle(void);
+uint32_t z8_burst_precapture_apply_toggle(void);
+#endif
+
+/* A card of newer firmware may name a function that this one does not know. Single-point AF belongs to SPAF where that is built in.
+ * CL/CH pre-capture is present only when modules/burst-precapture is linked in. */
 static inline int z8_bird_key_there(uint32_t key)
 {
 #ifdef Z8_SPAF
     if (key == Z8_BIRD_KEY_SINGLE)
         return 0;
 #endif
+    if (key == Z8_BIRD_KEY_BURST_PRE)
+        return z8_burst_precapture_available() != 0u;
     return key < Z8_BIRD_KEYS;
 }
 

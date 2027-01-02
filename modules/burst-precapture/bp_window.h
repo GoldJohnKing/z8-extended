@@ -222,8 +222,8 @@ static inline uint32_t bp_cfg_index(uint32_t kind, uint32_t speed)
     return BP_CFG_COUNT;
 }
 
-/* Pack 13 boolean settings into a bitmask; invalid values or master off fail closed to 0. */
-static inline uint32_t bp_cfg_pack(const uint8_t *values)
+/* Pack all 13 boolean settings into bits 0..12; NULL or any byte > 1 fails closed to 0. */
+static inline uint32_t bp_cfg_pack_raw(const uint8_t *values)
 {
     uint32_t mask = 0;
 
@@ -232,7 +232,44 @@ static inline uint32_t bp_cfg_pack(const uint8_t *values)
         if (values[i] > 1u) return 0;
         if (values[i]) mask |= 1u << i;
     }
-    return ((mask & (1u << BP_CFG_ENABLE)) && (mask >> 1u)) ? mask : 0u;
+    return mask;
+}
+
+/* Unpack bits 0..12 back into the 13 boolean settings. */
+static inline void bp_cfg_unpack(uint32_t raw, uint8_t values[BP_CFG_COUNT])
+{
+    for (uint32_t i = 0; i < BP_CFG_COUNT; i++)
+        values[i] = (uint8_t)((raw >> i) & 1u);
+}
+
+/* Effective pre-capture mask; invalid values, master off, or all speeds off pack to 0. */
+static inline uint32_t bp_cfg_pack(const uint8_t *values)
+{
+    uint32_t raw = bp_cfg_pack_raw(values);
+
+    return ((raw & (1u << BP_CFG_ENABLE)) && (raw >> 1u)) ? raw : 0u;
+}
+
+/* Next raw 13-flag bitmask for a one-press f2 shortcut toggle.
+ * Active (master on with >= 1 speed on) -> turn master off while keeping per-speed choices.
+ * Inactive (master off, or master on with 0 speeds on) -> turn master on; if no speed is
+ * enabled yet, enable all CH speeds (20/15/12/10 fps) plus the active CL speed if in CL. */
+static inline uint32_t bp_cfg_toggle_raw(uint32_t raw, uint32_t mode_continuous, uint32_t kind, uint32_t speed)
+{
+    raw &= BP_CFG_MASK_ALL;
+    if ((raw & (1u << BP_CFG_ENABLE)) && (raw >> 1u))
+        return raw & ~(1u << BP_CFG_ENABLE);
+    raw |= 1u << BP_CFG_ENABLE;
+    if (!(raw >> 1u)) {
+        raw |= (1u << BP_CFG_CH_20) | (1u << BP_CFG_CH_15)
+             | (1u << BP_CFG_CH_12) | (1u << BP_CFG_CH_10);
+        if (mode_continuous && kind == BP_KIND_CL) {
+            uint32_t idx = bp_cfg_index(BP_KIND_CL, speed);
+            if (idx < BP_CFG_COUNT)
+                raw |= 1u << idx;
+        }
+    }
+    return raw;
 }
 
 static inline int bp_cfg_mask_allows(uint32_t mask, uint32_t kind, uint32_t speed)

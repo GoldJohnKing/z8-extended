@@ -721,8 +721,94 @@ def config_menu(build):
     print('config menu switches: default off, per-speed gating, fail-closed, mid-session stability: ok')
 
 
+def f2_toggle(build):
+    """Exported f2 shortcut toggle: availability, boot/session deferral, defaults, custom preservation, persistence."""
+    # Boot-race deferral: before bp_config_apply() runs, apply_toggle defers without losing the press.
+    cam = Camera(build, 2, 20, 1, cfg=None)
+    cam.cpu.hook_add(UC_HOOK_CODE, cam.native, lambda *_: 0, 0x40F7AFEC, 0x40F7AFEC)
+    assert cam.call(cam.sym['z8_burst_precapture_available']) == 1
+    assert cam.call(cam.sym['z8_burst_precapture_request_toggle']) == 1
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 0
+    cam.apply_config(ALL_OFF)
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 1
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 500
+    assert cam.call(cam.sym['bp_icon']) == 2
+
+    # Verify z8_features_store() persisted the updated values and set changed=1 for Z8SET save.
+    f_count = struct.unpack_from('<I', cam.cpu.mem_read(cam.sym['z8_feature_count'], 4))[0]
+    bp_feat = None
+    for idx in range(f_count):
+        apply_ptr = struct.unpack_from('<Q', cam.cpu.mem_read(cam.sym['z8_features'] + idx * 88, 8))[0]
+        if apply_ptr == cam.sym['bp_config_apply']:
+            bp_feat = idx
+            break
+    assert bp_feat is not None
+    st_addr = cam.sym['z8_feature_state'] + bp_feat * 24
+    st_bytes = bytes(cam.cpu.mem_read(st_addr, 24))
+    assert st_bytes[5] == 1                              # changed flag marked dirty
+    assert list(st_bytes[6:6 + CFG_COUNT]) == [1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+
+    # Second press turns master off while keeping the CH speeds enabled.
+    assert cam.call(cam.sym['z8_burst_precapture_request_toggle']) == 1
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 1
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 0
+    assert cam.call(cam.sym['bp_icon']) == 0
+    st_bytes = bytes(cam.cpu.mem_read(st_addr, 24))
+    assert list(st_bytes[6:6 + CFG_COUNT]) == [0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+
+    # Fresh all-off in CL 8 enables CH 20..10 plus CL 8, leaving other CL speeds off.
+    cam = Camera(build, 2, 8, 0, cfg=ALL_OFF)
+    assert cam.call(cam.sym['z8_burst_precapture_request_toggle']) == 1
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 1
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 500
+    cam.settings[0x040021BE] = 5                         # CL 6 stays off
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 0
+
+    # Custom single-speed config (CH 20 only) is preserved across toggles.
+    custom = bytearray(ALL_OFF); custom[1] = 1
+    cam = Camera(build, 2, 20, 1, cfg=custom)
+    assert cam.call(cam.sym['z8_burst_precapture_request_toggle']) == 1
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 1
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 500
+    cam.settings[0x040021BE] = 14                        # CH 15 stays off
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 0
+
+    # Master on with 0 speeds on activates on the very first press.
+    master_only = bytearray(ALL_OFF); master_only[0] = 1
+    cam = Camera(build, 2, 20, 1, cfg=master_only)
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 0
+    assert cam.call(cam.sym['z8_burst_precapture_request_toggle']) == 1
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 1
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 500
+
+    # Active session deferral: toggle waits while bp_phase() != 0, then applies after release.
+    cam = Camera(build, 2, 20, 1, cfg=ALL_ON)
+    cam.half_line(1)
+    assert cam.peek(cam.state) == 0x42500001
+    assert cam.call(cam.sym['z8_burst_precapture_request_toggle']) == 1
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 0
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 500
+    release(cam)
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 1
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 0
+
+    # Double-press cancels before apply; SAFE.FLAG blocks request and clears pending.
+    cam = Camera(build, 2, 20, 1, cfg=ALL_OFF)
+    assert cam.call(cam.sym['z8_burst_precapture_request_toggle']) == 1
+    assert cam.call(cam.sym['z8_burst_precapture_request_toggle']) == 1
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 0
+    assert cam.call(cam.sym['bp_pre_ms'], 0) == 0
+    assert cam.call(cam.sym['z8_burst_precapture_request_toggle']) == 1
+    cam.poke(cam.system, SAFE)
+    assert cam.call(cam.sym['z8_burst_precapture_request_toggle']) == 0
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 0
+    cam.poke(cam.system, READY)
+    assert cam.call(cam.sym['z8_burst_precapture_apply_toggle']) == 0
+    print('f2 shortcut toggle: boot/session deferral, defaults, custom speeds, persistence, safe bypass: ok')
+
+
 def check(build, seconds):
-    for part in (config_menu, contact, gui_waits, cores, shutter, screens, power_on, one_start, picture, surface):
+    for part in (config_menu, f2_toggle, contact, gui_waits, cores, shutter, screens, power_on, one_start, picture, surface):
         part(build)
     for d3 in D3:
         long_and_short(build, seconds if d3 == 2 else 60, d3, 20, 1)

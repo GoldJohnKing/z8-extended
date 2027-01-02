@@ -26,13 +26,13 @@ int v71nf_ext_menu_lookup_text(int32_t lang, uint32_t id, const uint16_t **text,
 int main(void) {
     const uint16_t *text = NULL;
     uint32_t bytes = 0;
-    for (int id = 0x1F70; id <= 0x1F83; ++id)
+    for (int id = 0x1F70; id <= 0x1F85; ++id)
         live_ui_menu_text(0, id, &text, &bytes);
-    assert(extension == 20 && stock == 0);
-    live_ui_menu_text(0, 0x1F84, &text, &bytes);
-    assert(extension == 20 && stock == 1);
+    assert(extension == 22 && stock == 0);
+    live_ui_menu_text(0, 0x1F86, &text, &bytes);
+    assert(extension == 22 && stock == 1);
     live_ui_menu_text(0, 0x1F6F, &text, &bytes);
-    assert(extension == 21 && stock == 2);
+    assert(extension == 23 && stock == 2);
     assert(!z8_media_live_shutter_is_wanted());
 #ifndef Z8_NO_LIVE_PHOTO
     want = 1;

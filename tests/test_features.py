@@ -453,6 +453,7 @@ class SelectionTests(unittest.TestCase):
                     self.assertEqual(actual, first)
                     self.assertEqual(zone.next_symbols(modules, MANIFESTS), links)
                     self.assertEqual(('hs-rate' in modules), 'z8_hs_rate_frame_engaged' not in zone.absent_source(modules, MANIFESTS))
+                    self.assertEqual(('burst-precapture' in modules), 'z8_burst_precapture_available' not in zone.absent_source(modules, MANIFESTS))
                     self.assertEqual(features.generate_c(modules, MANIFESTS, ICONS).count('*/ {'), len(set(modules) - {'c-burst', 'imenu-rows'}))
 
     def test_body_storage_is_opt_in(self):

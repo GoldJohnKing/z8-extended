@@ -249,6 +249,44 @@ static void config(void)
     }
     assert(!bp_cfg_mask_allows(BP_CFG_MASK_ALL | (1u << BP_CFG_COUNT), BP_KIND_CH, 20));
     assert(!bp_cfg_mask_allows(0x80000000u | BP_CFG_MASK_ALL, BP_KIND_CL, 1));
+
+    /* f2 shortcut toggle: fresh all-off enables master + CH 20/15/12/10 (plus current CL if in CL). */
+    {
+        uint32_t ch_default = (1u << BP_CFG_ENABLE) | (1u << BP_CFG_CH_20) | (1u << BP_CFG_CH_15)
+                            | (1u << BP_CFG_CH_12) | (1u << BP_CFG_CH_10);
+        uint8_t unpacked[BP_CFG_COUNT];
+
+        uint32_t r = bp_cfg_toggle_raw(0u, 1u, BP_KIND_CH, 20u);
+        assert(r == ch_default);
+        bp_cfg_unpack(r, unpacked);
+        assert(bp_cfg_pack_raw(unpacked) == r && bp_cfg_pack(unpacked) == r);
+        /* Second press turns master off while preserving the speed flags. */
+        r = bp_cfg_toggle_raw(r, 1u, BP_KIND_CH, 20u);
+        assert(r == (ch_default & ~(1u << BP_CFG_ENABLE)));
+        bp_cfg_unpack(r, unpacked);
+        assert(bp_cfg_pack_raw(unpacked) == r && bp_cfg_pack(unpacked) == 0u);
+        /* Third press restores master without altering existing speed flags. */
+        assert(bp_cfg_toggle_raw(r, 1u, BP_KIND_CL, 8u) == ch_default);
+
+        /* All-off in CL continuous mode also enables the current CL speed. */
+        assert(bp_cfg_toggle_raw(0u, 1u, BP_KIND_CL, 8u) == (ch_default | (1u << BP_CFG_CL_8)));
+        /* Non-continuous release mode or unlisted CL speed only enables CH speeds. */
+        assert(bp_cfg_toggle_raw(0u, 0u, BP_KIND_CL, 8u) == ch_default);
+        assert(bp_cfg_toggle_raw(0u, 1u, BP_KIND_CL, 7u) == ch_default);
+
+        /* Custom single-speed selection is preserved across on/off toggles. */
+        uint32_t custom = 1u << BP_CFG_CH_20;
+        r = bp_cfg_toggle_raw(custom, 1u, BP_KIND_CH, 15u);
+        assert(r == ((1u << BP_CFG_ENABLE) | custom));
+        assert(bp_cfg_toggle_raw(r, 1u, BP_KIND_CH, 15u) == custom);
+
+        /* Master on with 0 speeds on (effectively off) activates immediately on first press. */
+        assert(bp_cfg_toggle_raw(1u << BP_CFG_ENABLE, 1u, BP_KIND_CH, 20u) == ch_default);
+        assert(bp_cfg_toggle_raw(1u << BP_CFG_ENABLE, 1u, BP_KIND_CL, 5u) == (ch_default | (1u << BP_CFG_CL_5)));
+
+        /* Stray high bits are masked off. */
+        assert(bp_cfg_toggle_raw(0xFFFF0000u, 1u, BP_KIND_CH, 20u) == ch_default);
+    }
 }
 
 int main(void)

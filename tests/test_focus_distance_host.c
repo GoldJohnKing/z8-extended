@@ -77,10 +77,53 @@ static void test_fd_scale_visibility_power_zoom_exclusion_and_anchor(void)
     assert(a.visible == 1u && a.y + a.h == 664u - 8u);
 }
 
+#include "fd_hud.h"
+
+static void test_fd_hud_scene_digits_and_infinity(void)
+{
+    fd_reading_t r;
+    fd_format_distance_q8(730u, 0u, &r);
+    fd_anchor_t a = { .visible = 1u, .x = 300u, .y = 334u, .w = 120u, .h = 26u };
+    FxScene scene;
+    FxSceneCommand cmds[24];
+    static uint8_t img_buf[32768];
+    assert(fd_hud_build_scene(&r, &a, 720u, 480u, 0u, &scene, cmds, 24u,
+                              img_buf, (uint32_t)sizeof(img_buf)) == 1);
+    assert(cmds[0].kind == FX_SCENE_CLEAR && cmds[0].x == FX_SCENE_KEEP);
+    assert(fx_scene_validate(&scene) == FX_OK);
+    assert(scene.data_bytes > sizeof(FxSceneImage));
+
+    /* Verify white foreground pixels exist for digits */
+    int white_digits = 0;
+    for (uint32_t off = sizeof(FxSceneImage); off + 4u <= scene.data_bytes; off += 4u) {
+        if (img_buf[off] == 0xFFu && img_buf[off + 1u] == 0xFFu &&
+            img_buf[off + 2u] == 0xFFu && img_buf[off + 3u] == 0xFFu) {
+            white_digits++;
+        }
+    }
+    assert(white_digits > 20);
+
+    /* Infinity glyph sprite */
+    fd_format_distance_q8(0x7FFFFFFFu, 0u, &r);
+    fd_anchor_t a_inf = { .visible = 1u, .x = 340u, .y = 334u, .w = 40u, .h = 26u };
+    assert(fd_hud_build_scene(&r, &a_inf, 720u, 480u, 0u, &scene, cmds, 24u,
+                              img_buf, (uint32_t)sizeof(img_buf)) == 1);
+    assert(fx_scene_validate(&scene) == FX_OK);
+    int white_inf = 0;
+    for (uint32_t off = sizeof(FxSceneImage); off + 4u <= scene.data_bytes; off += 4u) {
+        if (img_buf[off] == 0xFFu && img_buf[off + 1u] == 0xFFu &&
+            img_buf[off + 2u] == 0xFFu && img_buf[off + 3u] == 0xFFu) {
+            white_inf++;
+        }
+    }
+    assert(white_inf > 20);
+}
+
 int main(void)
 {
     test_fd_q8_formatting_and_boundaries();
     test_fd_scale_visibility_power_zoom_exclusion_and_anchor();
+    test_fd_hud_scene_digits_and_infinity();
     printf("PASS: test_focus_distance_host\n");
     return 0;
 }

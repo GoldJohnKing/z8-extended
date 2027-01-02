@@ -575,6 +575,18 @@
       "banks": [],
       "summary": "Unlocks stock Nikon MF focus confirmation and MF subject detection on non-CPU lenses via four clean-room hooks, adds an independent Route B signed-PDAF 3-arrow Focus Guide and 24x24 Y-luma sharpness bar with N/R direction support, and exports debounced Trap Focus state."
     },
+    "focus-distance": {
+      "name": "Electronic Lens Focus Distance Readout (0.01 m / Infinity)",
+      "path": "modules/focus-distance",
+      "license": "GPL-3.0-only",
+      "optional": true,
+      "default_enabled": true,
+      "depends": [
+        "core"
+      ],
+      "banks": [],
+      "summary": "Overlays exact 0.01 m focus distance or an infinity icon directly above the stock focus distance scale bar on electronic Z and FTZ lenses, with Power Zoom exclusion, portrait rotation support, and immediate timeout cleanup."
+    },
     "lut-dial": {
       "name": "LUT on the Front Dial with the Picture Control Button",
       "path": "modules/lut-dial",
@@ -829,6 +841,7 @@
         "ai-af",
         "face-priority",
         "mf-confirm",
+        "focus-distance",
         "hs-rate",
         "lut-dial",
         "airdrop"
@@ -848,6 +861,7 @@
         "ai-af",
         "face-priority",
         "mf-confirm",
+        "focus-distance",
         "hs-rate"
       ]
     },

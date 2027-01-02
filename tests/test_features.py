@@ -185,7 +185,7 @@ class GenerateTests(unittest.TestCase):
         events_only = {'events': {'tick': 'ev_tick', 'start': 'ev_start'}}
         extra = {'demo': GOOD, 'settings': settings_only, 'show': show_only, 'events': events_only, 'nothing': {}}
         shipped = [m for m in MANIFESTS if m != 'dx-fx-sim']      # verification builds only
-        cases = [([], MANIFESTS, (0, 0, 0)), (['burst-precapture'], MANIFESTS, (0, 0, 0)), (['dx-fx'], MANIFESTS, (1, 1, 0)), (shipped, MANIFESTS, (8, 7, 17)), (list(MANIFESTS), MANIFESTS, (9, 8, 17)),
+        cases = [([], MANIFESTS, (0, 0, 0)), (['burst-precapture'], MANIFESTS, (0, 0, 0)), (['dx-fx'], MANIFESTS, (1, 1, 0)), (shipped, MANIFESTS, (9, 8, 19)), (list(MANIFESTS), MANIFESTS, (10, 9, 19)),
                  (['demo'], extra, (1, 1, 2)), (['settings'], extra, (1, 0, 0)), (['events'], extra, (0, 0, 2)), (list(extra), extra, (3, 2, 4))]
         texts = [self.tables(modules, manifests) for modules, manifests, _ in cases]
         self.assertEqual([self.numbers(t) for t in texts], [n for _, _, n in cases])

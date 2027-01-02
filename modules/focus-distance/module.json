@@ -1,0 +1,47 @@
+{
+  "schema": "z8-extended.module/v1",
+  "id": "focus-distance",
+  "units": [
+    "src/fd_format.c",
+    "src/fd_hud.c",
+    "src/fd_runtime.c"
+  ],
+  "include": [
+    "include"
+  ],
+  "exports": [],
+  "config": {
+    "magic": "ZFD1",
+    "apply": "fd_apply",
+    "values": [
+      {
+        "key": "master_enable",
+        "max": 1
+      },
+      {
+        "key": "unit_mode",
+        "max": 1
+      }
+    ]
+  },
+  "events": {
+    "tick": "fd_tick",
+    "shutdown": "fd_shutdown"
+  },
+  "menu": {
+    "key": "master_enable",
+    "title": {
+      "en": "Focus Distance Readout",
+      "sc": "对焦距离精确米数",
+      "tc": "對焦距離精確米數",
+      "ja": "フォーカス距離数値表示"
+    },
+    "help": {
+      "en": "Off: stock distance bar only.\nOn: show exact 0.01 m distance or\ninfinity above the stock focus bar\non electronic Z and FTZ lenses.\nClears automatically on timeout.",
+      "sc": "关闭：仅显示原厂对焦刻度条。\n开启：电子 Z/FTZ 镜头在原厂对焦条\n正上方叠加 0.01 m 精确米数或无穷远\n图标，刻度条消失时自动清除。",
+      "tc": "關閉：僅顯示原廠對焦刻度條。\n開啟：電子 Z/FTZ 鏡頭在原廠對焦條\n正上方疊加 0.01 m 精確米數或無窮遠\n圖示，刻度條消失時自動清除。",
+      "ja": "OFF：純正距離バーのみ表示。\nON：電子Z/FTZレンズで距離バー\n上に0.01 m数値または無限遠記号\nを表示し、消灯時に自動消去します。"
+    }
+  },
+  "hooks": []
+}

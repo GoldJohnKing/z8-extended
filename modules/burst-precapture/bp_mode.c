@@ -9,13 +9,67 @@
 
 #define SLOWEST_MS      125u            /* 1/8 s */
 
-/* Packed bitmask of the 13 menu switches; 0 after start, without a card or in safe mode. */
+/* Packed bitmasks of the 13 menu switches; 0 after start, without a card or in safe mode. */
 static uint32_t bp_cfg_mask;
+static uint32_t bp_cfg_raw;
+static uint32_t bp_toggle_pending;
 
 /* Called by z8_features on any task when settings load, change or reset. */
 void bp_config_apply(const uint8_t *values)
 {
-    __atomic_store_n(&bp_cfg_mask, BP_CFG_APPLIED | bp_cfg_pack(values), __ATOMIC_RELEASE);
+    uint32_t raw = bp_cfg_pack_raw(values);
+    uint32_t mask = ((raw & (1u << BP_CFG_ENABLE)) && (raw >> 1u)) ? raw : 0u;
+
+    __atomic_store_n(&bp_cfg_raw, raw, __ATOMIC_RELEASE);
+    __atomic_store_n(&bp_cfg_mask, BP_CFG_APPLIED | mask, __ATOMIC_RELEASE);
+    if (z8_system_state() != Z8_SYSTEM_READY)
+        __atomic_store_n(&bp_toggle_pending, 0u, __ATOMIC_RELEASE);
+}
+
+uint32_t z8_burst_precapture_available(void)
+{
+    /* Touch own BSS so ld.lld ICF keeps this export inside module:burst-precapture. */
+    (void)*(const volatile uint32_t *)&bp_cfg_mask;
+    return 1u;
+}
+
+/* Lock-free button-press handshake for the f2 shortcut. Any task. */
+uint32_t z8_burst_precapture_request_toggle(void)
+{
+    if (z8_system_state() != Z8_SYSTEM_READY)
+        return 0u;
+    __atomic_fetch_add(&bp_toggle_pending, 1u, __ATOMIC_ACQ_REL);
+    return 1u;
+}
+
+/* Apply a pending f2 toggle once config is loaded and no pre-capture session is active.
+ * Returns 1 when settings changed and were stored for Z8SET persistence, 0 otherwise. */
+uint32_t z8_burst_precapture_apply_toggle(void)
+{
+    uint32_t n, raw, next;
+    uint8_t vals[Z8_FEATURE_VALUES];
+
+    if (!__atomic_load_n(&bp_toggle_pending, __ATOMIC_ACQUIRE))
+        return 0u;
+    if (z8_system_state() != Z8_SYSTEM_READY) {
+        __atomic_store_n(&bp_toggle_pending, 0u, __ATOMIC_RELEASE);
+        return 0u;
+    }
+    if (!(__atomic_load_n(&bp_cfg_mask, __ATOMIC_ACQUIRE) & BP_CFG_APPLIED) || bp_phase())
+        return 0u;
+    n = __atomic_exchange_n(&bp_toggle_pending, 0u, __ATOMIC_ACQ_REL);
+    if (!(n & 1u))
+        return 0u;
+    raw = __atomic_load_n(&bp_cfg_raw, __ATOMIC_ACQUIRE);
+    next = bp_cfg_toggle_raw(raw, fw_setting(SET_MODE) == 1u,
+                             fw_setting(SET_KIND), fw_setting(SET_SPEED) + 1u);
+    for (uint32_t i = 0; i < Z8_FEATURE_VALUES; i++)
+        vals[i] = 0u;
+    bp_cfg_unpack(next, vals);
+    if (!z8_features_store(bp_config_apply, vals))
+        return 0u;
+    bp_config_apply(vals);
+    return 1u;
 }
 
 /* True once config has been applied at least once and pre-capture is disabled.

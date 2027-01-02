@@ -127,6 +127,9 @@ static inline uint64_t now_ticks(void)
 }
 
 void bp_config_apply(const uint8_t *values);
+uint32_t z8_burst_precapture_available(void);
+uint32_t z8_burst_precapture_request_toggle(void);
+uint32_t z8_burst_precapture_apply_toggle(void);
 uint32_t bp_exposure_ms(void);
 int bp_too_early(void);
 int bp_cfg_known_off(void);

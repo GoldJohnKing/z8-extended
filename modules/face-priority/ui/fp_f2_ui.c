@@ -58,7 +58,7 @@ static const FpF2Label4 k_fp_f2_help FP_F2_RODATA = LABEL4(
 _Static_assert(sizeof(Z8Text) == sizeof(FpF2Label4) && offsetof(Z8Text, en) == offsetof(FpF2Label4, en) && offsetof(Z8Text, sc) == offsetof(FpF2Label4, sc)
     && offsetof(Z8Text, tc) == offsetof(FpF2Label4, tc) && offsetof(Z8Text, ja) == offsetof(FpF2Label4, ja), "the texts of Bird AF are read as labels");
 static const uint16_t k_fp_f2_bird_icons[Z8_BIRD_KEYS - 1u] FP_F2_RODATA = {
-    0x1682u, 0x1681u, 0x125Fu, 0x0DF1u, 0x0D59u, 0x146Du, 0x0D4Fu, 0x0D6Cu, 0x14FEu, 0x1203u,
+    0x1682u, 0x1681u, 0x125Fu, 0x0DF1u, 0x0D59u, 0x146Du, 0x0D4Fu, 0x0D6Cu, 0x14FEu, 0x1203u, 0x1203u,
 };
 #endif
 

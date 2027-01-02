@@ -3,7 +3,16 @@
   "id": "burst-precapture",
   "units": ["bp_mode.c", "bp_session.c", "bp_ui.c", "bp_hooks.S"],
   "include": ["."],
-  "exports": [],
+  "exports": [
+    "z8_burst_precapture_available",
+    "z8_burst_precapture_request_toggle",
+    "z8_burst_precapture_apply_toggle"
+  ],
+  "absent": {
+    "z8_burst_precapture_available": 0,
+    "z8_burst_precapture_request_toggle": 0,
+    "z8_burst_precapture_apply_toggle": 0
+  },
   "config": {
     "magic": "ZBP1",
     "apply": "bp_config_apply",

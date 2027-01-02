@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * 3-Arrow Focus Guide, Y-luma Sharpness Bar, and N/R badge layout + sprite/FxScene composer.
+ * Dual-style Radial Focus Guide (Canon EOS R & Focus Ring Turn Hint),
+ * Nikon Focus-Distance-style Sharpness Bar, and stock Font[20] N/R glyph composer.
  */
 #ifndef Z8_MF_HUD_H
 #define Z8_MF_HUD_H
@@ -9,15 +10,19 @@
 #include "mf_meter.h"
 #include "z8_display_scene.h"
 
-#define MF_HUD_GUIDE_W          76u
-#define MF_HUD_GUIDE_H          24u
-#define MF_HUD_MAX_SPREAD_PX    22u
+/* Focus Guide style values stored in ZMF1 config byte MF_CFG_GUIDE */
+enum {
+    MF_GUIDE_STYLE_OFF       = 0u,
+    MF_GUIDE_STYLE_CANON     = 1u, /* Authentic Canon EOS R radial-orbit 3-pointer guide */
+    MF_GUIDE_STYLE_TURN_HINT = 2u  /* Radial-inward 3-pointer + 1 px subtle ring + orange turn hint */
+};
 
 /* Colors (RGB888) */
-#define MF_RGB_IN_FOCUS         0x22C55Eu /* Nikon focus green */
-#define MF_RGB_WHITE            0xF8FAFCu /* High-contrast white */
-#define MF_RGB_AMBER            0xF59E0Bu /* Directional amber highlight */
-#define MF_RGB_OUTLINE          0x080808u /* Dark outline for Focus Guide arrows */
+#define MF_RGB_IN_FOCUS         0x22D35Eu /* Bright focus green */
+#define MF_RGB_WHITE            0xFFFFFFu /* Pure high-contrast white */
+#define MF_RGB_AMBER            0xF59E0Bu /* Directional orange highlight (Turn Hint) */
+#define MF_RGB_SEARCH           0xAAB2BAu /* Neutral gray when searching / out of range */
+#define MF_RGB_OUTLINE          0x000000u /* 2 px pure-black outer stroke */
 #define MF_RGB_BAR_OUTLINE      0x000000u /* Nikon stock 2 px pure-black outer stroke */
 #define MF_RGB_BAR_FILL         0xFFFFFFu /* Nikon stock pure-white U-bracket & fill */
 #define MF_RGB_NR_BADGE         0xFFFFFFu /* Nikon stock Font[20] white glyph + 2 px black halo */
@@ -26,12 +31,12 @@ typedef struct {
     uint16_t screen_w;
     uint16_t screen_h;
     uint8_t  is_evf;
-    uint8_t  portrait_rot; /* Camera pose: 0=landscape, 1=90 CCW, 2=90 CW (applied when screen_w < screen_h) */
+    uint8_t  portrait_rot; /* Camera pose: 0=landscape, 1=90 CCW, 2=90 CW (when screen_w < screen_h) */
     uint16_t box_x;
     uint16_t box_y;
     uint16_t box_w;
     uint16_t box_h;
-    uint8_t  guide_on;
+    uint8_t  guide_on;     /* 0 = Off, 1 = Canon, 2 = Focus Ring Turn Hint */
     uint8_t  sharp_on;
     uint8_t  ring_dir;     /* 0 = Nikon (N), 1 = Reversed (R) */
     uint8_t  nr_always;    /* 0 = Auto, 1 = Always */
@@ -47,7 +52,7 @@ typedef struct {
     uint16_t sharp_y;
     uint16_t sharp_w;
     uint16_t sharp_h;
-    uint16_t sharp_total_w; /* Covers sharpness bar + N/R badge (or standalone N/R pill) */
+    uint16_t sharp_total_w; /* Covers sharpness bar + N/R badge (or standalone N/R glyph) */
     uint16_t sharp_total_h;
     uint16_t nr_x;
     uint16_t nr_y;

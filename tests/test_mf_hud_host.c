@@ -6,83 +6,6 @@
 #include <string.h>
 
 #include "mf_hud.h"
-
-static void test_hud_top_edge_flip_and_clearance(void)
-{
-    mf_hud_input_t in = {
-        .screen_w = 1024u, .screen_h = 682u, .is_evf = 0u, .portrait_rot = 0u,
-        .box_x = 460u, .box_y = 200u, .box_w = 100u, .box_h = 100u,
-        .guide_on = 1u, .sharp_on = 1u, .ring_dir = 0u, .nr_always = 1u
-    };
-    mf_hud_layout_t lay;
-    mf_hud_compute_layout(&in, &lay);
-    assert(lay.guide_flipped == 0u);
-    assert(lay.guide_y + lay.guide_h + 6u == in.box_y);
-    assert(lay.sharp_w == 180u && lay.sharp_h == 20u);
-    /* >= 24 px horizontal clearance from top-right badge zone (x >= screen_w - 220) */
-    assert(lay.sharp_x + lay.sharp_w + 24u <= in.screen_w - 220u);
-
-    /* Top edge < 36 px forces flip below active AF box */
-    in.box_y = 24u;
-    mf_hud_compute_layout(&in, &lay);
-    assert(lay.guide_flipped == 1u);
-    assert(lay.guide_y >= in.box_y + in.box_h + 6u);
-
-    /* Overlap with sharpness bar also forces flip below active AF box */
-    in.box_y = 44u;
-    in.box_x = lay.sharp_x;
-    mf_hud_compute_layout(&in, &lay);
-    assert(lay.guide_flipped == 1u);
-}
-
-static void test_hud_scene_validation_colors_and_portrait(void)
-{
-    mf_hud_input_t in = {
-        .screen_w = 1280u, .screen_h = 960u, .is_evf = 1u, .portrait_rot = 1u,
-        .box_x = 500u, .box_y = 400u, .box_w = 120u, .box_h = 120u,
-        .guide_on = 1u, .sharp_on = 1u, .ring_dir = 1u, .nr_always = 0u
-    };
-    mf_guide_snapshot_t snap = {
-        .dir = MF_GUIDE_DIR_IN_FOCUS, .spread_q8 = 0u,
-        .source_mode = 1u, .valid = 1u, .timestamp_ms = 500u
-    };
-    mf_meter_state_t meter;
-    memset(&meter, 0, sizeof(meter));
-    meter.valid = 1u;
-    meter.fill_q8 = 180u;
-
-    FxScene scene;
-    FxSceneCommand cmds[32];
-    static uint8_t img_buf[65536];
-    int ok = mf_hud_build_scene(&in, &snap, &meter, &scene, cmds, 32u,
-                                img_buf, (uint32_t)sizeof(img_buf));
-    assert(ok == 1);
-    assert(cmds[0].kind == FX_SCENE_CLEAR && cmds[0].x == FX_SCENE_KEEP);
-    assert(fx_scene_validate(&scene) == FX_OK);
-    assert(scene.data_bytes > sizeof(FxSceneImage));
-
-    /* Verify Nikon green (#22C55E -> R=0x22, G=0xC5, B=0x5E) exists in RGBA8 sprite */
-    int found_green = 0;
-    for (uint32_t off = sizeof(FxSceneImage); off + 4u <= scene.data_bytes; off += 4u) {
-        if (img_buf[off + 0u] == 0x22u && img_buf[off + 1u] == 0xC5u &&
-            img_buf[off + 2u] == 0x5Eu && img_buf[off + 3u] == 0xFFu) {
-            found_green = 1;
-            break;
-        }
-    }
-    assert(found_green == 1);
-
-    /* Dirty hash changes when spread or ring_dir changes */
-    uint32_t h1 = mf_hud_dirty_hash(&in, &snap, &meter);
-    snap.dir = MF_GUIDE_DIR_NEAR;
-    snap.spread_q8 = 140u;
-    uint32_t h2 = mf_hud_dirty_hash(&in, &snap, &meter);
-    assert(h1 != h2);
-    assert(mf_hud_build_scene(&in, &snap, &meter, &scene, cmds, 32u,
-                              img_buf, (uint32_t)sizeof(img_buf)) == 1);
-    assert(fx_scene_validate(&scene) == FX_OK);
-}
-
 #include "mf_confirm_abi.h"
 #include "z8_layer0_tap.h"
 
@@ -96,6 +19,7 @@ typedef struct {
     int32_t  defocus_signed;
     int32_t  thresh;
     int16_t  af_q12[4];
+    int16_t  grid_xy[2];
     uint8_t  cam_pose;
     int      y_plane_ok;
     Z8Layer0YPlane y_plane;
@@ -104,50 +28,133 @@ typedef struct {
 
 mf_runtime_host_env_t mf_runtime_host_env;
 
-static void test_hud_transposed_portrait_edges_and_standalone_nr(void)
+static int sprite_has_rgb(const uint8_t *buf, uint32_t bytes,
+                          uint8_t tr, uint8_t tg, uint8_t tb, int min_alpha)
 {
-    /* Zero screen rejected */
-    mf_hud_input_t in;
-    memset(&in, 0, sizeof(in));
-    mf_guide_snapshot_t snap = { .dir = MF_GUIDE_DIR_IN_FOCUS, .spread_q8 = 0u, .source_mode = 1u, .valid = 1u };
-    mf_meter_state_t meter;
-    memset(&meter, 0, sizeof(meter));
-    FxScene scene;
-    FxSceneCommand cmds[8];
-    static uint8_t buf[65536];
-    uint16_t rect[4];
-    uint32_t bytes = 0u;
-    assert(mf_hud_build_scene(&in, &snap, &meter, &scene, cmds, 8u, buf, sizeof(buf)) == 0);
-    assert(mf_hud_compose_guide_sprite(&in, &snap, buf, sizeof(buf), rect, &bytes) == 0);
-
-    /* Transposed EVF portrait 960x1280: must classify as EVF (sharp_w == 184) and project AF box */
-    uint16_t bx = 0u, by = 0u, bw = 0u, bh = 0u;
-    mf_hud_project_af_box(1024, 2048, 400, 400, 960u, 1280u, 1u, &bx, &by, &bw, &bh);
-    assert(bx + bw <= 960u && by + bh <= 1280u);
-    assert(by + bh / 2u >= 940u && by + bh / 2u <= 980u);
-
-    in.screen_w = 960u;
-    in.screen_h = 1280u;
-    in.is_evf = 0u; /* Must still detect EVF via vh >= 1200 */
-    in.box_x = bx; in.box_y = by; in.box_w = bw; in.box_h = bh;
-    in.guide_on = 1u; in.sharp_on = 1u;
-    mf_hud_layout_t lay;
-    mf_hud_compute_layout(&in, &lay);
-    assert(lay.sharp_w == 240u);
-    assert(lay.guide_flipped == 0u);
-    assert(lay.guide_y + lay.guide_h == by - 8u);
-
-    /* Standalone N/R badge (sharp_on=0, nr_always=1) produces sprite and repels overlapping Focus Guide */
-    in.screen_w = 720u; in.screen_h = 480u; in.is_evf = 0u;
-    in.sharp_on = 0u; in.nr_always = 1u; in.ring_dir = 1u;
-    in.box_x = 340u; in.box_y = 40u; in.box_w = 40u; in.box_h = 40u;
-    mf_hud_compute_layout(&in, &lay);
-    assert(lay.sharp_total_w > 0u && lay.guide_flipped == 1u);
-    assert(mf_hud_compose_sharp_sprite(&in, &meter, buf, sizeof(buf), rect, &bytes) == 1);
-    assert(rect[0] + rect[2] <= 720u && rect[1] + rect[3] <= 480u && bytes > sizeof(FxSceneImage));
+    for (uint32_t off = sizeof(FxSceneImage); off + 4u <= bytes; off += 4u) {
+        if (buf[off + 0u] == tr && buf[off + 1u] == tg &&
+            buf[off + 2u] == tb && buf[off + 3u] >= (uint8_t)min_alpha) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
-static void test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale(void)
+static void test_bottom_sharpness_placement_and_clear_top(void)
+{
+    /* LCD landscape 1024x682: sharpness indicator sits below stock distance bar (520..551) */
+    mf_hud_input_t in = {
+        .screen_w = 1024u, .screen_h = 682u, .is_evf = 0u, .portrait_rot = 0u,
+        .box_x = 494u, .box_y = 321u, .box_w = 36u, .box_h = 40u,
+        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 1u, .ring_dir = 0u, .nr_always = 1u
+    };
+    mf_hud_layout_t lay;
+    mf_hud_compute_layout(&in, &lay);
+    assert(lay.sharp_w == 180u && lay.sharp_h == 20u);
+    assert(lay.sharp_y >= 556u && lay.sharp_y + lay.sharp_total_h <= 610u);
+    assert(lay.sharp_x >= 380u && lay.sharp_x + lay.sharp_total_w <= 644u);
+
+    /* EVF landscape 1280x960: sits below stock distance bar (736..764) */
+    in.screen_w = 1280u; in.screen_h = 960u; in.is_evf = 1u;
+    mf_hud_compute_layout(&in, &lay);
+    assert(lay.sharp_w == 240u && lay.sharp_h == 24u);
+    assert(lay.sharp_y >= 770u && lay.sharp_y + lay.sharp_total_h <= 840u);
+
+    /* EVF portrait 960x1280: auto-detects EVF via vh >= 1200, sits below stock portrait bar (1078..1106) */
+    in.screen_w = 960u; in.screen_h = 1280u; in.is_evf = 0u;
+    mf_hud_compute_layout(&in, &lay);
+    assert(lay.sharp_w == 240u);
+    assert(lay.sharp_y >= 1110u && lay.sharp_y + lay.sharp_total_h <= 1180u);
+}
+
+static void test_canon_and_turn_hint_styles_and_ring_linkage(void)
+{
+    static uint8_t buf_a[262144];
+    static uint8_t buf_b[262144];
+    uint16_t rect_a[4], rect_b[4];
+    uint32_t bytes_a = 0u, bytes_b = 0u;
+
+    /* 1. Mode 1 (Canon): independent of ring_dir, green on IN_FOCUS, gray on NONE (always visible) */
+    mf_hud_input_t in = {
+        .screen_w = 1024u, .screen_h = 682u, .is_evf = 0u,
+        .box_x = 494u, .box_y = 321u, .box_w = 36u, .box_h = 40u,
+        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 1u, .ring_dir = 0u, .nr_always = 0u
+    };
+    mf_guide_snapshot_t snap = {
+        .dir = MF_GUIDE_DIR_FAR, .spread_q8 = 200u, .source_mode = 1u, .valid = 1u
+    };
+    assert(mf_hud_compose_guide_sprite(&in, &snap, buf_a, sizeof(buf_a), rect_a, &bytes_a) == 1);
+    in.ring_dir = 1u;
+    assert(mf_hud_compose_guide_sprite(&in, &snap, buf_b, sizeof(buf_b), rect_b, &bytes_b) == 1);
+    assert(bytes_a == bytes_b && memcmp(buf_a, buf_b, bytes_a) == 0); /* Canon ignores ring_dir */
+    assert(sprite_has_rgb(buf_a, bytes_a, 0xFFu, 0xFFu, 0xFFu, 250) == 1);
+
+    /* Canon IN_FOCUS -> green #22D35E */
+    snap.dir = MF_GUIDE_DIR_IN_FOCUS; snap.spread_q8 = 0u;
+    assert(mf_hud_compose_guide_sprite(&in, &snap, buf_a, sizeof(buf_a), rect_a, &bytes_a) == 1);
+    assert(sprite_has_rgb(buf_a, bytes_a, 0x22u, 0xD3u, 0x5Eu, 250) == 1);
+
+    /* Canon Searching (NONE, valid=0) -> stays visible in neutral gray #AAB2BA */
+    snap.dir = MF_GUIDE_DIR_NONE; snap.valid = 0u;
+    assert(mf_hud_compose_guide_sprite(&in, &snap, buf_a, sizeof(buf_a), rect_a, &bytes_a) == 1);
+    assert(sprite_has_rgb(buf_a, bytes_a, 0xAAu, 0xB2u, 0xBAu, 240) == 1);
+
+    /* 2. Mode 2 (Focus Ring Turn Hint): linked to ring_dir (N vs R flips orange left/right) */
+    in.guide_on = MF_GUIDE_STYLE_TURN_HINT;
+    in.ring_dir = 0u; /* Nikon standard (N) */
+    snap.dir = MF_GUIDE_DIR_FAR; /* Back-focused -> need closer -> turn_right=1 -> LEFT arrow orange! */
+    snap.valid = 1u; snap.spread_q8 = 200u;
+    assert(mf_hud_compose_guide_sprite(&in, &snap, buf_a, sizeof(buf_a), rect_a, &bytes_a) == 1);
+
+    FxSceneImage hdr;
+    memcpy(&hdr, buf_a, sizeof(hdr));
+    const uint8_t *pix = buf_a + hdr.pixels;
+    uint32_t orange_left = 0u, orange_right = 0u;
+    for (uint32_t y = 0u; y < hdr.height; ++y) {
+        for (uint32_t x = 0u; x < hdr.width; ++x) {
+            uint32_t o = (y * hdr.width + x) * 4u;
+            if (pix[o] == 0xF5u && pix[o + 1u] == 0x9Eu && pix[o + 2u] == 0x0Bu && pix[o + 3u] == 0xFFu) {
+                if (x < hdr.width / 2u) ++orange_left;
+                else ++orange_right;
+            }
+        }
+    }
+    assert(orange_left > 20u && orange_right == 0u);
+
+    /* Flip ring_dir=1 (R) -> same FAR optical error now highlights RIGHT arrow orange! */
+    in.ring_dir = 1u;
+    assert(mf_hud_compose_guide_sprite(&in, &snap, buf_b, sizeof(buf_b), rect_b, &bytes_b) == 1);
+    memcpy(&hdr, buf_b, sizeof(hdr));
+    pix = buf_b + hdr.pixels;
+    orange_left = 0u; orange_right = 0u;
+    for (uint32_t y = 0u; y < hdr.height; ++y) {
+        for (uint32_t x = 0u; x < hdr.width; ++x) {
+            uint32_t o = (y * hdr.width + x) * 4u;
+            if (pix[o] == 0xF5u && pix[o + 1u] == 0x9Eu && pix[o + 2u] == 0x0Bu && pix[o + 3u] == 0xFFu) {
+                if (x < hdr.width / 2u) ++orange_left;
+                else ++orange_right;
+            }
+        }
+    }
+    assert(orange_right > 20u && orange_left == 0u);
+
+    /* Edge-clipped focus box near top-left corner stays in bounds and passes fx_scene_validate */
+    in.box_x = 10u; in.box_y = 10u; in.box_w = 36u; in.box_h = 40u;
+    mf_meter_state_t meter;
+    memset(&meter, 0, sizeof(meter));
+    meter.valid = 1u; meter.fill_q8 = 180u;
+    FxScene scene;
+    FxSceneCommand cmds[8];
+    assert(mf_hud_build_scene(&in, &snap, &meter, &scene, cmds, 8u, buf_a, sizeof(buf_a)) == 1);
+    assert(fx_scene_validate(&scene) == FX_OK);
+
+    /* Zero screen rejected */
+    mf_hud_input_t zero_in;
+    memset(&zero_in, 0, sizeof(zero_in));
+    assert(mf_hud_build_scene(&zero_in, &snap, &meter, &scene, cmds, 8u, buf_a, sizeof(buf_a)) == 0);
+}
+
+static void test_plane3_box_observer_and_runtime_lifecycle(void)
 {
     static uint8_t ybuf[256 * 256];
     for (uint32_t y = 0u; y < 256u; ++y) {
@@ -159,12 +166,10 @@ static void test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale(void)
     mf_runtime_host_env.system_ready = 1u;
     mf_runtime_host_env.now_ms = 1000u;
     mf_runtime_host_env.mf_mode = 0u;
-    mf_runtime_host_env.lens_type = 0u;
-    mf_runtime_host_env.dir_raw = Z8_MF_RAW_POS;
-    mf_runtime_host_env.defocus_signed = 400;
+    mf_runtime_host_env.lens_type = 2u; /* CPU lens in MF mode */
+    mf_runtime_host_env.dir_raw = Z8_MF_RAW_NONE; /* Searching state */
+    mf_runtime_host_env.defocus_signed = Z8_MF_DEFOCUS_INVALID;
     mf_runtime_host_env.thresh = 100;
-    mf_runtime_host_env.af_q12[0] = 2048; mf_runtime_host_env.af_q12[1] = 2048;
-    mf_runtime_host_env.af_q12[2] = 400;  mf_runtime_host_env.af_q12[3] = 400;
     mf_runtime_host_env.y_plane_ok = 1;
     mf_runtime_host_env.y_plane.seq = 5u;
     mf_runtime_host_env.y_plane.y_va = (uint64_t)(uintptr_t)ybuf;
@@ -173,32 +178,87 @@ static void test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale(void)
     mf_runtime_host_env.y_plane.y_stride = 256u;
     mf_runtime_host_env.y_plane_still_valid = 1;
 
-    uint8_t cfg[5] = { 1u, 1u, 1u, 0u, 0u };
+    /* Enable Mode 2 (Focus Ring Turn Hint) + Sharpness Bar with master=0 (CPU lens MF) */
+    uint8_t cfg[5] = { 0u, MF_GUIDE_STYLE_TURN_HINT, 1u, 0u, 0u };
     mf_confirm_apply(cfg);
+    assert(mf_confirm_enabled_flag == 0u); /* 4 non-CPU unlock hooks stay OFF */
 
+    /* Feed synthetic Plane-3 af_frame (inline draw_mode=7) with black shadow, yellow face, and RED user box */
+    uint8_t af_frame[0x38 + 3 * 16];
+    memset(af_frame, 0, sizeof(af_frame));
+    *(uint32_t *)(af_frame + 0x00) = 7u;      /* inline */
+    *(int16_t  *)(af_frame + 0x0C) = 1024;    /* disp_w */
+    *(int16_t  *)(af_frame + 0x0E) = 682;     /* disp_h */
+    *(uint16_t *)(af_frame + 0x20) = 3u;      /* cnt */
+    /* Record 0: black shadow */
+    *(int16_t  *)(af_frame + 0x38 + 4)  = 100;
+    *(int16_t  *)(af_frame + 0x38 + 6)  = 100;
+    *(int16_t  *)(af_frame + 0x38 + 8)  = 40;
+    *(int16_t  *)(af_frame + 0x38 + 10) = 40;
+    *(uint32_t *)(af_frame + 0x38 + 12) = 5u; /* black */
+    /* Record 1: yellow subject box far away */
+    *(int16_t  *)(af_frame + 0x48 + 4)  = 800;
+    *(int16_t  *)(af_frame + 0x48 + 6)  = 500;
+    *(int16_t  *)(af_frame + 0x48 + 8)  = 80;
+    *(int16_t  *)(af_frame + 0x48 + 10) = 80;
+    *(uint32_t *)(af_frame + 0x48 + 12) = 3u; /* yellow */
+    /* Record 2: RED active user MF box at (240, 200, 36, 40) -> center (258, 220) */
+    *(int16_t  *)(af_frame + 0x58 + 4)  = 240;
+    *(int16_t  *)(af_frame + 0x58 + 6)  = 200;
+    *(int16_t  *)(af_frame + 0x58 + 8)  = 36;
+    *(int16_t  *)(af_frame + 0x58 + 10) = 40;
+    *(uint32_t *)(af_frame + 0x58 + 12) = 7u; /* Nikon red */
+    mf_confirm_plane3_observe_c(1u, af_frame);
+
+    /* Even with PDAF dir_raw == NONE (searching), Focus Guide MUST stay active in MF mode! */
     uint32_t sharp_st = 0u;
-    uint32_t guide_st = z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st);
+    uint32_t guide_st = z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st);
     assert(guide_st != 0u && sharp_st != 0u);
 
-    static uint8_t sbuf[65536];
+    static uint8_t sbuf[262144];
     uint16_t r[4];
     uint32_t bytes = 0u;
-    assert(z8_mf_confirm_overlay_compose_guide(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
-    assert(r[0] + r[2] <= 960u && r[1] + r[3] <= 1280u);
-    assert(z8_mf_confirm_overlay_compose_sharp(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
-    assert(r[2] >= 240u && r[0] + r[2] <= 960u);
+    assert(z8_mf_confirm_overlay_compose_guide(1024u, 682u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    /* Guide must be centered right on the RED box center (258, 220) */
+    uint32_t gcx = r[0] + r[2] / 2u;
+    uint32_t gcy = r[1] + r[3] / 2u;
+    assert(gcx >= 256u && gcx <= 260u && gcy >= 218u && gcy <= 222u);
 
-    /* Torn Pool 0 read (still_valid=0) must NOT corrupt peak/smooth */
+    /* Move RED box to Video Wide-L at (500, 260, 292, 184) -> center (646, 352) */
+    *(int16_t  *)(af_frame + 0x58 + 4)  = 500;
+    *(int16_t  *)(af_frame + 0x58 + 6)  = 260;
+    *(int16_t  *)(af_frame + 0x58 + 8)  = 292;
+    *(int16_t  *)(af_frame + 0x58 + 10) = 184;
+    mf_confirm_plane3_observe_c(1u, af_frame);
+    mf_runtime_host_env.now_ms = 1050u;
+    guide_st = z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st);
+    assert(guide_st != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(1024u, 682u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    gcx = r[0] + r[2] / 2u;
+    gcy = r[1] + r[3] / 2u;
+    assert(gcx >= 644u && gcx <= 648u && gcy >= 350u && gcy <= 354u);
+    /* Entire guide sprite (134x134) fits strictly INSIDE Wide-L (292x184) with zero collision */
+    assert(r[0] > 500u && r[0] + r[2] < 500u + 292u);
+    assert(r[1] > 260u && r[1] + r[3] < 260u + 184u);
+
+    /* Verify stock Focus-Distance-style sharpness bar pixels */
+    assert(z8_mf_confirm_overlay_compose_sharp(1024u, 682u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    assert(r[1] >= 556u); /* Bottom-center below stock distance bar */
+    assert(sprite_has_rgb(sbuf, bytes, 0xFFu, 0xFFu, 0xFFu, 255) == 1);
+    assert(sprite_has_rgb(sbuf, bytes, 0x00u, 0x00u, 0x00u, 255) == 1);
+    assert(sprite_has_rgb(sbuf, bytes, 0x54u, 0xDEu, 0xDCu, 1) == 0);
+
+    /* Torn Pool 0 read (still_valid=0) must NOT alter sharp_st */
     mf_runtime_host_env.now_ms = 1100u;
     mf_runtime_host_env.y_plane_still_valid = 0;
     uint32_t sharp_before = sharp_st;
-    (void)z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st);
+    (void)z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st);
     assert(sharp_st == sharp_before);
 
     /* Pool 0 silence > 300 ms resets mf_meter.valid so sharpness bar clears */
     mf_runtime_host_env.y_plane_ok = 0;
     mf_runtime_host_env.now_ms = 1450u;
-    (void)z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st);
+    (void)z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st);
     assert(sharp_st == 0u);
 
     /* Shutdown -> 0, resume -> restores active */
@@ -206,51 +266,23 @@ static void test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale(void)
     extern void mf_confirm_resume(void);
     mf_confirm_shutdown();
     mf_runtime_host_env.now_ms = 1500u;
-    assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) == 0u && sharp_st == 0u);
+    assert(z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st) == 0u && sharp_st == 0u);
     mf_confirm_resume();
     mf_runtime_host_env.y_plane_ok = 1;
     mf_runtime_host_env.y_plane_still_valid = 1;
     mf_runtime_host_env.now_ms = 1550u;
-    assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) != 0u && sharp_st != 0u);
-
-    /* CPU lens (lens_type=2) in MF mode with master_enable=0 MUST still show Focus Guide & Sharpness Indicator */
-    uint8_t cpu_mf_cfg[5] = { 0u, 1u, 1u, 0u, 0u };
-    mf_confirm_apply(cpu_mf_cfg);
-    assert(mf_confirm_enabled_flag == 0u); /* 4 non-CPU unlock hooks stay OFF */
-    mf_runtime_host_env.lens_type = 2u;    /* Electronic Z lens */
-    mf_runtime_host_env.mf_mode = 0u;      /* MF mode */
-    mf_runtime_host_env.now_ms = 1600u;
-    guide_st = z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st);
-    assert(guide_st != 0u && sharp_st != 0u);
-
-    /* Verify stock Focus-Distance-style sharpness bar: transparent background,
-     * 2 px pure-black outer stroke (#000000FF), pure-white U-bracket & fill (#FFFFFFFF),
-     * zero cyan (#54DEDC), and smooth antialiased N/R pixels (0 < alpha < 255). */
-    assert(z8_mf_confirm_overlay_compose_sharp(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
-    int found_white = 0, found_black = 0, found_trans = 0, found_aa = 0, found_cyan = 0;
-    for (uint32_t off = sizeof(FxSceneImage); off + 4u <= bytes; off += 4u) {
-        uint8_t pr = sbuf[off], pg = sbuf[off + 1u], pb = sbuf[off + 2u], pa = sbuf[off + 3u];
-        if (pr == 0xFFu && pg == 0xFFu && pb == 0xFFu && pa == 0xFFu) found_white = 1;
-        if (pr == 0x00u && pg == 0x00u && pb == 0x00u && pa == 0xFFu) found_black = 1;
-        if (pa == 0x00u) found_trans = 1;
-        if (pa > 0u && pa < 0xFFu) found_aa = 1;
-        if (pr == 0x54u && pg == 0xDEu && pb == 0xDCu) found_cyan = 1;
-    }
-    assert(found_white == 1 && found_black == 1 && found_trans == 1 && found_aa == 1 && found_cyan == 0);
+    assert(z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st) != 0u && sharp_st != 0u);
 
     /* Switching CPU lens to AF-C (mf_mode=2) immediately hides both HUD layers */
     mf_runtime_host_env.mf_mode = 2u;
     mf_runtime_host_env.now_ms = 1650u;
-    assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) == 0u && sharp_st == 0u);
+    assert(z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st) == 0u && sharp_st == 0u);
 
     /* Safe Bypass (system_ready=0) immediately returns 0 */
     mf_runtime_host_env.mf_mode = 0u;
     mf_runtime_host_env.system_ready = 0u;
     mf_runtime_host_env.now_ms = 1700u;
-    assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) == 0u && sharp_st == 0u);
-
-    uint8_t off[5] = { 0u, 0u, 0u, 0u, 0u };
-    mf_confirm_apply(off);
+    assert(z8_mf_confirm_overlay_poll(1024u, 682u, &sharp_st) == 0u && sharp_st == 0u);
 }
 
 static void test_hud_stock_hif_font_raster(void)
@@ -277,8 +309,8 @@ static void test_hud_stock_hif_font_raster(void)
 
     mf_hud_input_t in = {
         .screen_w = 1024u, .screen_h = 682u, .is_evf = 0u,
-        .box_x = 460u, .box_y = 300u, .box_w = 100u, .box_h = 100u,
-        .guide_on = 1u, .sharp_on = 1u, .ring_dir = 0u, .nr_always = 1u
+        .box_x = 494u, .box_y = 321u, .box_w = 36u, .box_h = 40u,
+        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 1u, .ring_dir = 0u, .nr_always = 1u
     };
     mf_meter_state_t meter;
     memset(&meter, 0, sizeof(meter));
@@ -303,10 +335,9 @@ static void test_hud_stock_hif_font_raster(void)
 
 int main(void)
 {
-    test_hud_top_edge_flip_and_clearance();
-    test_hud_scene_validation_colors_and_portrait();
-    test_hud_transposed_portrait_edges_and_standalone_nr();
-    test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale();
+    test_bottom_sharpness_placement_and_clear_top();
+    test_canon_and_turn_hint_styles_and_ring_linkage();
+    test_plane3_box_observer_and_runtime_lifecycle();
     test_hud_stock_hif_font_raster();
     printf("PASS: test_mf_hud_host\n");
     return 0;

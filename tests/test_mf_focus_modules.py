@@ -56,6 +56,7 @@ class MfConfirmModuleTests(unittest.TestCase):
             0x40DAC0C8: ('da0e0194', 'BL', 'mf_confirm_admit_entry'),
             0x40DAC0D0: ('d80e0194', 'BL', 'mf_confirm_admit_entry'),
             0x40DAC6A4: ('630d0194', 'BL', 'mf_confirm_admit_entry'),
+            0x40380A9C: ('20030014', 'B', 'mf_confirm_plane3_box_entry'),
         }
         self.assertEqual(len(hooks), len(expected))
         for h in hooks:

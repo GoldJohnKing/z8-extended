@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only
- * Pure-integer 3-Arrow Focus Guide, Nikon Focus-Distance-style Sharpness Bar,
+ * Pure-integer Dual-Style Radial Focus Guide (Canon EOS R & Focus Ring Turn Hint),
+ * Nikon Focus-Distance-style Sharpness Bar (positioned below stock Focus Distance scale),
  * and stock HIF vector N/R glyph layout + RGBA8 sprite / FxScene composer.
  * Zero FP, zero SIMD, zero writable .data.
  */
@@ -9,9 +10,22 @@
  * Font[18] monospace fallback). Read directly from ROM at runtime on target. */
 #define MF_STOCK_FONT_PTR_TABLE   UINT64_C(0x42DEC310)
 #define MF_STOCK_FONT_SIZE_TABLE  UINT64_C(0x42DEC3D0)
-#define MF_STOCK_FONT_COUNT       24u
 #define MF_HIF_MAX_DIM            32u
 #define MF_HIF_MAX_PTS            96u
+
+/* Exact 1-degree sine LUT in Q14 (sin(deg) * 16384), 0..90 deg (182 B in .rodata). */
+static const int16_t k_sin_q14[91] = {
+        0,   286,   572,   857,  1143,  1428,  1713,  1997,  2280,  2563,
+     2845,  3126,  3406,  3686,  3964,  4240,  4516,  4790,  5063,  5334,
+     5604,  5872,  6138,  6402,  6664,  6924,  7182,  7438,  7692,  7943,
+     8192,  8438,  8682,  8923,  9162,  9397,  9630,  9860, 10087, 10311,
+    10531, 10749, 10963, 11174, 11381, 11585, 11786, 11982, 12176, 12365,
+    12551, 12733, 12911, 13085, 13255, 13421, 13583, 13741, 13894, 14044,
+    14189, 14330, 14466, 14598, 14726, 14849, 14968, 15082, 15191, 15296,
+    15396, 15491, 15582, 15668, 15749, 15826, 15897, 15964, 16026, 16083,
+    16135, 16182, 16225, 16262, 16294, 16322, 16344, 16362, 16374, 16382,
+    16384
+};
 
 typedef struct {
     const uint8_t *blob;
@@ -75,6 +89,61 @@ static inline uint32_t rd_u32(const uint8_t *p)
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+static int32_t mf_sin_q14(int32_t deg)
+{
+    while (deg < 0) deg += 360;
+    while (deg >= 360) deg -= 360;
+    if (deg <= 90)  return (int32_t)k_sin_q14[deg];
+    if (deg <= 180) return (int32_t)k_sin_q14[180 - deg];
+    if (deg <= 270) return -(int32_t)k_sin_q14[deg - 180];
+    return -(int32_t)k_sin_q14[360 - deg];
+}
+
+static int32_t mf_cos_q14(int32_t deg)
+{
+    return mf_sin_q14(deg + 90);
+}
+
+static uint32_t isqrt_u32(uint32_t v)
+{
+    uint32_t r = 0u;
+    uint32_t bit = 1u << 30;
+    while (bit > v) bit >>= 2;
+    while (bit != 0u) {
+        if (v >= r + bit) {
+            v -= r + bit;
+            r = (r >> 1) + bit;
+        } else {
+            r >>= 1;
+        }
+        bit >>= 2;
+    }
+    return r;
+}
+
+static uint32_t dist_seg_q4(int32_t px, int32_t py, int32_t ax, int32_t ay, int32_t bx, int32_t by)
+{
+    int32_t vx = bx - ax, vy = by - ay;
+    int32_t wx = px - ax, wy = py - ay;
+    int32_t len2 = vx * vx + vy * vy;
+    int32_t dx, dy;
+    if (len2 <= 0) {
+        dx = wx; dy = wy;
+    } else {
+        int32_t dot = wx * vx + wy * vy;
+        if (dot <= 0) {
+            dx = wx; dy = wy;
+        } else if (dot >= len2) {
+            dx = px - bx; dy = py - by;
+        } else {
+            int32_t cx = ax + (int32_t)(((int64_t)dot * (int64_t)vx) / (int64_t)len2);
+            int32_t cy = ay + (int32_t)(((int64_t)dot * (int64_t)vy) / (int64_t)len2);
+            dx = px - cx; dy = py - cy;
+        }
+    }
+    return isqrt_u32((uint32_t)(dx * dx + dy * dy));
+}
+
 static void put_rgba(uint8_t *img, uint32_t w, uint32_t h,
                      int32_t x, int32_t y, uint32_t rgb, uint8_t a)
 {
@@ -84,6 +153,37 @@ static void put_rgba(uint8_t *img, uint32_t w, uint32_t h,
     img[idx + 1u] = (uint8_t)((rgb >> 8) & 0xFFu);
     img[idx + 2u] = (uint8_t)(rgb & 0xFFu);
     img[idx + 3u] = a;
+}
+
+/* Straight-alpha Porter-Duff SRC_OVER composite onto RGBA8 sprite. */
+static void blend_rgba(uint8_t *img, uint32_t w, uint32_t h,
+                       int32_t x, int32_t y, uint32_t sr, uint32_t sg, uint32_t sb, uint32_t sa)
+{
+    if (sa == 0u || x < 0 || y < 0 || (uint32_t)x >= w || (uint32_t)y >= h) return;
+    uint32_t idx = ((uint32_t)y * w + (uint32_t)x) * 4u;
+    uint32_t da = img[idx + 3u];
+    if (sa == 255u || da == 0u) {
+        img[idx + 0u] = (uint8_t)sr;
+        img[idx + 1u] = (uint8_t)sg;
+        img[idx + 2u] = (uint8_t)sb;
+        img[idx + 3u] = (uint8_t)sa;
+        return;
+    }
+    uint32_t inv_sa = 255u - sa;
+    uint32_t da_rem = (da * inv_sa + 127u) / 255u;
+    uint32_t out_a = sa + da_rem;
+    if (out_a == 0u) return;
+    uint32_t or_c = (sr * sa + (uint32_t)img[idx + 0u] * da_rem + (out_a >> 1)) / out_a;
+    uint32_t og_c = (sg * sa + (uint32_t)img[idx + 1u] * da_rem + (out_a >> 1)) / out_a;
+    uint32_t ob_c = (sb * sa + (uint32_t)img[idx + 2u] * da_rem + (out_a >> 1)) / out_a;
+    if (or_c > 255u) or_c = 255u;
+    if (og_c > 255u) og_c = 255u;
+    if (ob_c > 255u) ob_c = 255u;
+    if (out_a > 255u) out_a = 255u;
+    img[idx + 0u] = (uint8_t)or_c;
+    img[idx + 1u] = (uint8_t)og_c;
+    img[idx + 2u] = (uint8_t)ob_c;
+    img[idx + 3u] = (uint8_t)out_a;
 }
 
 static void fill_rect_rgba(uint8_t *img, uint32_t w, uint32_t h,
@@ -101,44 +201,169 @@ static void fill_rect_rgba(uint8_t *img, uint32_t w, uint32_t h,
     }
 }
 
-static void draw_tri_down(uint8_t *img, uint32_t w, uint32_t h,
-                          int32_t cx, int32_t top_y, int32_t th,
-                          uint32_t fill_rgb, uint32_t outline_rgb)
+/* Pure-integer Euclidean SDF antialiased radial triangle with 2 px rounded pure-black stroke.
+ * angle_deg: 0 = 12 o'clock (up), +90 = 3 o'clock (right), 180 = 6 o'clock (down), -90 = left.
+ * Radii and half_w are in Q4 subpixels (16 = 1 px). */
+static __attribute__((noinline)) void draw_aa_radial_tri(
+    uint8_t *img, uint32_t w, uint32_t h,
+    int32_t cx, int32_t cy,
+    int32_t angle_deg, int32_t r_tip_q4, int32_t r_base_q4, int32_t half_w_q4,
+    uint32_t fill_rgb, int32_t ow_px)
 {
-    for (int32_t dy = -1; dy <= th; ++dy) {
-        int32_t half = (dy < 0) ? (th - 1) : ((th - 1 - dy) + 1);
-        if (half < 0) half = 0;
-        for (int32_t dx = -half; dx <= half; ++dx) {
-            put_rgba(img, w, h, cx + dx, top_y + dy, outline_rgb, 0xFFu);
-        }
+    int32_t ux = mf_sin_q14(angle_deg);
+    int32_t uy = -mf_cos_q14(angle_deg);
+    int32_t tx = mf_cos_q14(angle_deg);
+    int32_t ty = mf_sin_q14(angle_deg);
+
+    int32_t cx_q4 = cx * 16 + 8;
+    int32_t cy_q4 = cy * 16 + 8;
+
+    int32_t vx[3], vy[3];
+    vx[0] = cx_q4 + (ux * r_tip_q4) / 16384;
+    vy[0] = cy_q4 + (uy * r_tip_q4) / 16384;
+    vx[1] = cx_q4 + (ux * r_base_q4 - tx * half_w_q4) / 16384;
+    vy[1] = cy_q4 + (uy * r_base_q4 - ty * half_w_q4) / 16384;
+    vx[2] = cx_q4 + (ux * r_base_q4 + tx * half_w_q4) / 16384;
+    vy[2] = cy_q4 + (uy * r_base_q4 + ty * half_w_q4) / 16384;
+
+    /* Ensure positive cross product for inside test */
+    int64_t area2 = (int64_t)(vx[1] - vx[0]) * (int64_t)(vy[2] - vy[0]) -
+                    (int64_t)(vy[1] - vy[0]) * (int64_t)(vx[2] - vx[0]);
+    if (area2 < 0) {
+        int32_t txp = vx[1]; vx[1] = vx[2]; vx[2] = txp;
+        int32_t typ = vy[1]; vy[1] = vy[2]; vy[2] = typ;
     }
-    for (int32_t dy = 0; dy < th; ++dy) {
-        int32_t half = th - 1 - dy;
-        for (int32_t dx = -half; dx <= half; ++dx) {
-            put_rgba(img, w, h, cx + dx, top_y + dy, fill_rgb, 0xFFu);
+
+    int32_t minx = vx[0], maxx = vx[0], miny = vy[0], maxy = vy[0];
+    for (int i = 1; i < 3; ++i) {
+        if (vx[i] < minx) minx = vx[i];
+        if (vx[i] > maxx) maxx = vx[i];
+        if (vy[i] < miny) miny = vy[i];
+        if (vy[i] > maxy) maxy = vy[i];
+    }
+
+    int32_t pad = ow_px + 2;
+    int32_t x0 = (minx >> 4) - pad;
+    int32_t y0 = (miny >> 4) - pad;
+    int32_t x1 = (maxx >> 4) + pad + 1;
+    int32_t y1 = (maxy >> 4) + pad + 1;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int32_t)w) x1 = (int32_t)w;
+    if (y1 > (int32_t)h) y1 = (int32_t)h;
+
+    uint32_t fr = (fill_rgb >> 16) & 0xFFu;
+    uint32_t fg = (fill_rgb >> 8) & 0xFFu;
+    uint32_t fb = fill_rgb & 0xFFu;
+    int32_t ow_q4 = ow_px * 16;
+
+    for (int32_t y = y0; y < y1; ++y) {
+        int32_t py = y * 16 + 8;
+        for (int32_t x = x0; x < x1; ++x) {
+            int32_t px = x * 16 + 8;
+            int64_t e0 = (int64_t)(vx[1] - vx[0]) * (int64_t)(py - vy[0]) -
+                         (int64_t)(vy[1] - vy[0]) * (int64_t)(px - vx[0]);
+            int64_t e1 = (int64_t)(vx[2] - vx[1]) * (int64_t)(py - vy[1]) -
+                         (int64_t)(vy[2] - vy[1]) * (int64_t)(px - vx[1]);
+            int64_t e2 = (int64_t)(vx[0] - vx[2]) * (int64_t)(py - vy[2]) -
+                         (int64_t)(vy[0] - vy[2]) * (int64_t)(px - vx[2]);
+            int inside = (e0 >= 0 && e1 >= 0 && e2 >= 0);
+
+            uint32_t d0 = dist_seg_q4(px, py, vx[0], vy[0], vx[1], vy[1]);
+            uint32_t d1 = dist_seg_q4(px, py, vx[1], vy[1], vx[2], vy[2]);
+            uint32_t d2 = dist_seg_q4(px, py, vx[2], vy[2], vx[0], vy[0]);
+            uint32_t md = (d0 < d1) ? d0 : d1;
+            if (d2 < md) md = d2;
+
+            int32_t sd = inside ? -(int32_t)md : (int32_t)md;
+            if (sd >= ow_q4 + 8) continue;
+
+            uint32_t out_a;
+            if (sd <= ow_q4 - 8) {
+                out_a = 255u;
+            } else {
+                out_a = (uint32_t)(((ow_q4 + 8 - sd) * 255) / 16);
+            }
+
+            uint32_t fill_a;
+            if (sd <= -8) {
+                fill_a = 255u;
+            } else if (sd >= 8) {
+                fill_a = 0u;
+            } else {
+                fill_a = (uint32_t)(((8 - sd) * 255) / 16);
+            }
+
+            if (out_a == 0u) continue;
+            uint32_t sr = (fr * fill_a + (out_a >> 1)) / out_a;
+            uint32_t sg = (fg * fill_a + (out_a >> 1)) / out_a;
+            uint32_t sb = (fb * fill_a + (out_a >> 1)) / out_a;
+            if (sr > 255u) sr = 255u;
+            if (sg > 255u) sg = 255u;
+            if (sb > 255u) sb = 255u;
+            blend_rgba(img, w, h, x, y, sr, sg, sb, out_a);
         }
     }
 }
 
-static void draw_tri_up(uint8_t *img, uint32_t w, uint32_t h,
-                        int32_t cx, int32_t top_y, int32_t th,
-                        uint32_t fill_rgb, uint32_t outline_rgb)
+/* Subtle 1 px antialiased circular reference ring with soft dark backing (Mode 2). */
+static __attribute__((noinline)) void draw_subtle_ring(
+    uint8_t *img, uint32_t w, uint32_t h,
+    int32_t cx, int32_t cy, int32_t r_px,
+    uint32_t rgb, uint32_t ring_alpha)
 {
-    for (int32_t dy = -1; dy <= th; ++dy) {
-        int32_t half = (dy < 0) ? 0 : ((dy >= th) ? th : (dy + 1));
-        for (int32_t dx = -half; dx <= half; ++dx) {
-            put_rgba(img, w, h, cx + dx, top_y + dy, outline_rgb, 0xFFu);
-        }
-    }
-    for (int32_t dy = 0; dy < th; ++dy) {
-        int32_t half = dy;
-        for (int32_t dx = -half; dx <= half; ++dx) {
-            put_rgba(img, w, h, cx + dx, top_y + dy, fill_rgb, 0xFFu);
+    int32_t pad = 3;
+    int32_t x0 = cx - r_px - pad;
+    int32_t y0 = cy - r_px - pad;
+    int32_t x1 = cx + r_px + pad + 1;
+    int32_t y1 = cy + r_px + pad + 1;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int32_t)w) x1 = (int32_t)w;
+    if (y1 > (int32_t)h) y1 = (int32_t)h;
+
+    int32_t r_q4 = r_px * 16;
+    int32_t r_min_sq = (r_px - pad > 0) ? ((r_px - pad) * (r_px - pad)) : 0;
+    int32_t r_max_sq = (r_px + pad) * (r_px + pad);
+    uint32_t fr = (rgb >> 16) & 0xFFu;
+    uint32_t fg = (rgb >> 8) & 0xFFu;
+    uint32_t fb = rgb & 0xFFu;
+
+    for (int32_t y = y0; y < y1; ++y) {
+        int32_t dy = y - cy;
+        int32_t dy2 = dy * dy;
+        for (int32_t x = x0; x < x1; ++x) {
+            int32_t dx = x - cx;
+            int32_t d2 = dx * dx + dy2;
+            if (d2 < r_min_sq || d2 > r_max_sq) continue;
+
+            int32_t dist_q4 = (int32_t)isqrt_u32((uint32_t)d2 * 256u);
+            int32_t err = dist_q4 - r_q4;
+            if (err < 0) err = -err;
+            if (err >= 32) continue;
+
+            /* Soft 2 px dark shadow (alpha <= 70) + thin 1 px light ring (alpha <= ring_alpha) */
+            uint32_t bg_a = (err <= 16) ? 70u : (uint32_t)(((32 - err) * 70) / 16);
+            uint32_t fg_a = 0u;
+            if (err <= 6) {
+                fg_a = ring_alpha;
+            } else if (err < 18) {
+                fg_a = (uint32_t)(((18 - err) * (int32_t)ring_alpha) / 12);
+            }
+            uint32_t out_a = fg_a + (bg_a * (255u - fg_a) + 127u) / 255u;
+            if (out_a == 0u) continue;
+            uint32_t sr = (fr * fg_a + (out_a >> 1)) / out_a;
+            uint32_t sg = (fg * fg_a + (out_a >> 1)) / out_a;
+            uint32_t sb = (fb * fg_a + (out_a >> 1)) / out_a;
+            if (sr > 255u) sr = 255u;
+            if (sg > 255u) sg = 255u;
+            if (sb > 255u) sb = 255u;
+            blend_rgba(img, w, h, x, y, sr, sg, sb, out_a);
         }
     }
 }
 
-/* --- Pure-integer Nikon stock HIF vector glyph rasterizer (flags == 0 ASCII) --- */
+/* --- Pure-integer Nikon stock HIF vector glyph rasterizer (Font[20] / Font[18]) --- */
 
 static uint8_t mf_hif_alpha(int32_t acc)
 {
@@ -188,11 +413,11 @@ static int32_t mf_hif_rd_delta(const uint8_t **p, const uint8_t *end, int is_sma
 }
 
 static __attribute__((noinline)) int mf_hif_raster_from_blob(
-                                   mf_hif_scratch_t *sc,
-                                   const uint8_t *blob, uint32_t size,
-                                   uint32_t cp, uint16_t px_size,
-                                   uint8_t out_a8[MF_HIF_MAX_DIM * MF_HIF_MAX_DIM],
-                                   uint16_t *out_w, uint16_t *out_h)
+    mf_hif_scratch_t *sc,
+    const uint8_t *blob, uint32_t size,
+    uint32_t cp, uint16_t px_size,
+    uint8_t out_a8[MF_HIF_MAX_DIM * MF_HIF_MAX_DIM],
+    uint16_t *out_w, uint16_t *out_h)
 {
     if (!blob || size < 0x48u || px_size < 8u || px_size > MF_HIF_MAX_DIM) return 0;
     if (blob[0] != 'h' || blob[1] != 'i' || blob[2] != 'f' || blob[3] != 0x01u) return 0;
@@ -218,7 +443,6 @@ static __attribute__((noinline)) int mf_hif_raster_from_blob(
     uint16_t idx_ranges = rd_u16(blob + idx_off);
     if (cmap_off + 2u + (uint32_t)cmap_cnt * 6u > size) return 0;
 
-    /* Binary search cmap */
     int32_t gid = -1;
     uint32_t lo = 0u, hi = cmap_cnt;
     const uint8_t *cbase = blob + cmap_off + 2u;
@@ -239,7 +463,6 @@ static __attribute__((noinline)) int mf_hif_raster_from_blob(
     }
     if (gid < 0) return 0;
 
-    /* Lookup glyph offset */
     uint32_t g_off = 0u;
     uint32_t pos = idx_off + 2u;
     for (uint16_t r = 0u; r < idx_ranges; ++r) {
@@ -259,7 +482,6 @@ static __attribute__((noinline)) int mf_hif_raster_from_blob(
     }
     if (!g_off || g_off + 10u > size) return 0;
 
-    /* Parse glyph header */
     const uint8_t *p = blob + g_off;
     const uint8_t *bend = blob + size;
     uint16_t fl = rd_u16(p); p += 2;
@@ -279,7 +501,7 @@ static __attribute__((noinline)) int mf_hif_raster_from_blob(
         p += 2;
     }
     if (p + 8 > bend) return 0;
-    p += 8; /* gw, gh, xmin, ymax */
+    p += 8;
     if (!(fl & 0x0400u)) {
         if (p + 4 > bend) return 0;
         p += 4;
@@ -435,47 +657,6 @@ static __attribute__((noinline)) int mf_hif_raster_from_blob(
     return 1;
 }
 
-/* Smooth integer SDF vector fallback (only used in host tests when no ROM font is loaded). */
-static uint32_t isqrt_u32(uint32_t v)
-{
-    uint32_t r = 0u;
-    uint32_t bit = 1u << 30;
-    while (bit > v) bit >>= 2;
-    while (bit != 0u) {
-        if (v >= r + bit) {
-            v -= r + bit;
-            r = (r >> 1) + bit;
-        } else {
-            r >>= 1;
-        }
-        bit >>= 2;
-    }
-    return r;
-}
-
-static uint32_t dist_seg_q4(int32_t px, int32_t py, int32_t ax, int32_t ay, int32_t bx, int32_t by)
-{
-    int32_t vx = bx - ax, vy = by - ay;
-    int32_t wx = px - ax, wy = py - ay;
-    int32_t len2 = vx * vx + vy * vy;
-    int32_t dx, dy;
-    if (len2 <= 0) {
-        dx = wx; dy = wy;
-    } else {
-        int32_t dot = wx * vx + wy * vy;
-        if (dot <= 0) {
-            dx = wx; dy = wy;
-        } else if (dot >= len2) {
-            dx = px - bx; dy = py - by;
-        } else {
-            int32_t cx = ax + (dot * vx) / len2;
-            int32_t cy = ay + (dot * vy) / len2;
-            dx = px - cx; dy = py - cy;
-        }
-    }
-    return isqrt_u32((uint32_t)(dx * dx + dy * dy));
-}
-
 static void mf_fallback_vector_nr(uint8_t ch, uint16_t px_size,
                                   uint8_t out_a8[MF_HIF_MAX_DIM * MF_HIF_MAX_DIM],
                                   uint16_t *out_w, uint16_t *out_h)
@@ -486,10 +667,9 @@ static void mf_fallback_vector_nr(uint8_t ch, uint16_t px_size,
     uint16_t gw = (uint16_t)((gh * 13u) / 16u);
     if (gw < 10u) gw = 10u;
 
-    /* Coordinates in Q4 subpixels */
     int32_t W = (int32_t)gw * 16;
     int32_t H = (int32_t)gh * 16;
-    int32_t half_sw = (px_size >= 22u) ? 20 : 17; /* ~1.1..1.25 px half stroke */
+    int32_t half_sw = (px_size >= 22u) ? 20 : 17;
     int32_t pad = half_sw + 4;
     int32_t xL = pad, xR = W - pad, yT = pad, yB = H - pad;
     int32_t yM = (yT + yB) / 2;
@@ -546,7 +726,6 @@ static void mf_get_stock_glyph_a8(uint8_t ch, uint16_t px_size,
     if (!blob) {
         const uint64_t *ptrs  = (const uint64_t *)(uintptr_t)MF_STOCK_FONT_PTR_TABLE;
         const uint32_t *sizes = (const uint32_t *)(uintptr_t)MF_STOCK_FONT_SIZE_TABLE;
-        /* Font[20] is Nikon Z8 proportional LiveView HUD font; fallback Font[18] */
         uint32_t pref[2] = { 20u, 18u };
         for (uint32_t i = 0u; i < 2u; ++i) {
             uint64_t va = ptrs[pref[i]];
@@ -596,8 +775,6 @@ static void mf_get_stock_glyph_a8(uint8_t ch, uint16_t px_size,
     *out_h = gh;
 }
 
-/* Composite antialiased A8 glyph in pure white with a 2 px smooth pure-black outer halo,
- * matching Nikon Z8 stock LiveView HUD typography (straight-alpha VG_sABGR_8888). */
 static void draw_stock_glyph_outlined(uint8_t *img, uint32_t w, uint32_t h,
                                       int32_t ox, int32_t oy,
                                       uint8_t ch, uint16_t px_size)
@@ -615,8 +792,6 @@ static void draw_stock_glyph_outlined(uint8_t *img, uint32_t w, uint32_t h,
             int32_t gx = x - 2;
             uint32_t fg = (gx >= 0 && gy >= 0 && gx < (int32_t)gw && gy < (int32_t)gh)
                           ? a8[(uint32_t)gy * gw + (uint32_t)gx] : 0u;
-
-            /* 2 px Euclidean disk halo around glyph coverage */
             uint32_t bg = 0u;
             for (int32_t dy = -2; dy <= 2; ++dy) {
                 int32_t ny = gy + dy;
@@ -631,7 +806,6 @@ static void draw_stock_glyph_outlined(uint8_t *img, uint32_t w, uint32_t h,
                     if (na > bg) bg = na;
                 }
             }
-
             if (fg == 0u && bg == 0u) continue;
             uint32_t out_a = fg + (bg * (255u - fg) + 127u) / 255u;
             if (out_a > 255u) out_a = 255u;
@@ -701,6 +875,54 @@ void mf_hud_project_af_box(int16_t cx_q12, int16_t cy_q12, int16_t w_q12, int16_
     *out_h = (uint16_t)ph;
 }
 
+/* Compute exact concentric Focus Guide bounds around focus-box center (clipped to screen). */
+static void compute_guide_window(const mf_hud_input_t *in, uint16_t sw, uint16_t sh,
+                                 uint8_t is_evf,
+                                 int32_t *out_cx, int32_t *out_cy,
+                                 uint16_t *out_x, uint16_t *out_y,
+                                 uint16_t *out_w, uint16_t *out_h)
+{
+    int32_t cx = (int32_t)in->box_x + (int32_t)(in->box_w >> 1);
+    int32_t cy = (int32_t)in->box_y + (int32_t)(in->box_h >> 1);
+    if (in->box_w == 0u || in->box_h == 0u) {
+        cx = (int32_t)(sw >> 1);
+        cy = (int32_t)(sh >> 1);
+    }
+
+    int32_t rx, ry_top, ry_bot;
+    if (in->guide_on == MF_GUIDE_STYLE_TURN_HINT) {
+        /* Mode 2: R_tip=42/54, L=21/26, ow=2 -> outer=65/82 px */
+        int32_t r_out = is_evf ? 84 : 67;
+        rx = r_out;
+        ry_top = r_out;
+        ry_bot = r_out;
+    } else {
+        /* Mode 1 (Canon): R_orbit=62/78, L=15/19, ow=2 -> outer=79/99 px, upper arc only */
+        int32_t r_out = is_evf ? 101 : 81;
+        rx = r_out;
+        ry_top = r_out;
+        ry_bot = 4;
+    }
+
+    int32_t x0 = cx - rx;
+    int32_t y0 = cy - ry_top;
+    int32_t x1 = cx + rx;
+    int32_t y1 = cy + ry_bot;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int32_t)sw) x1 = (int32_t)sw;
+    if (y1 > (int32_t)sh) y1 = (int32_t)sh;
+    if (x1 <= x0) { x0 = 0; x1 = (sw > 4u) ? 4 : (int32_t)sw; }
+    if (y1 <= y0) { y0 = 0; y1 = (sh > 4u) ? 4 : (int32_t)sh; }
+
+    if (out_cx) *out_cx = cx;
+    if (out_cy) *out_cy = cy;
+    *out_x = (uint16_t)x0;
+    *out_y = (uint16_t)y0;
+    *out_w = (uint16_t)(x1 - x0);
+    *out_h = (uint16_t)(y1 - y0);
+}
+
 void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
 {
     if (!in || !out) return;
@@ -708,13 +930,13 @@ void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
     uint16_t sh = in->screen_h ? in->screen_h : 682u;
     uint8_t is_evf = effective_evf(in, sw, sh);
 
-    /* Nikon stock Focus-Distance-style sharpness bar + Font[20] N/R glyph */
-    uint16_t bar_w   = is_evf ? 240u : 180u;
-    uint16_t bar_h   = is_evf ? 24u  : 20u;
-    uint16_t sharp_y = is_evf ? 18u  : 14u;
-    uint16_t nr_w    = is_evf ? 28u  : 24u;
-    uint16_t nr_h    = is_evf ? 26u  : 22u;
-    uint16_t nr_gap  = is_evf ? 10u  : 8u;
+    /* Sharpness Indicator positioned bottom-center directly below Nikon's stock
+     * Focus Distance bar, keeping the top LiveView status icons 100% clear. */
+    uint16_t bar_w  = is_evf ? 240u : 180u;
+    uint16_t bar_h  = is_evf ? 24u  : 20u;
+    uint16_t nr_w   = is_evf ? 28u  : 24u;
+    uint16_t nr_h   = is_evf ? 26u  : 22u;
+    uint16_t nr_gap = is_evf ? 10u  : 8u;
     int show_nr = (in->sharp_on || in->nr_always) ? 1 : 0;
 
     uint16_t total_w = 0u;
@@ -729,22 +951,24 @@ void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
     if (total_w > sw) total_w = sw;
     if (bar_w > total_w && in->sharp_on) bar_w = total_w;
 
-    int32_t right_margin = is_evf ? ((sw < sh) ? 180 : 280) : ((sw < sh) ? 140 : 220);
-    int32_t right_guard = (int32_t)sw - right_margin - 24;
     int32_t sharp_x = ((int32_t)sw - (int32_t)total_w) / 2;
-    if (total_w > 0u && right_guard > (int32_t)total_w + 4 &&
-        sharp_x + (int32_t)total_w > right_guard) {
-        sharp_x = right_guard - (int32_t)total_w;
-    }
     int32_t max_sx = (sw > total_w) ? (int32_t)(sw - total_w) : 0;
     int32_t min_sx = (max_sx >= 4) ? 4 : 0;
+
+    uint32_t y_permille;
+    if (sw >= sh) {
+        y_permille = is_evf ? 810u : 827u; /* EVF 778/960, LCD 564/682 */
+    } else {
+        y_permille = is_evf ? 873u : 881u; /* EVF 1118/1280, LCD 902/1024 */
+    }
+    int32_t sharp_y = (int32_t)(((uint32_t)sh * y_permille) / 1000u);
 
     out->sharp_w = bar_w;
     out->sharp_h = bar_h;
     out->sharp_total_w = total_w;
     out->sharp_total_h = total_h;
     out->sharp_x = clamp_u16(sharp_x, min_sx, max_sx);
-    out->sharp_y = clamp_u16((int32_t)sharp_y, 0, (sh > total_h) ? (int32_t)(sh - total_h) : 0);
+    out->sharp_y = clamp_u16(sharp_y, 0, (sh > total_h) ? (int32_t)(sh - total_h) : 0);
     if (in->sharp_on) {
         out->nr_x = clamp_u16((int32_t)out->sharp_x + (int32_t)bar_w + (int32_t)nr_gap,
                               0, (sw > nr_w) ? (int32_t)(sw - nr_w) : 0);
@@ -753,41 +977,10 @@ void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
     }
     out->nr_y = out->sharp_y;
 
-    /* 3-Arrow Focus Guide anchored centered above active AF box (6 px LCD / 8 px EVF) */
-    uint16_t gap = is_evf ? 8u : 6u;
-    uint16_t gw = MF_HUD_GUIDE_W;
-    uint16_t gh = MF_HUD_GUIDE_H;
-    int32_t bx_center = (int32_t)in->box_x + (int32_t)(in->box_w >> 1);
-    int32_t max_gx = (sw > gw + 2u) ? (int32_t)(sw - gw - 2u) : 0;
-    int32_t min_gx = (max_gx >= 2) ? 2 : 0;
-    uint16_t gx = clamp_u16(bx_center - (int32_t)(gw >> 1), min_gx, max_gx);
-
-    int32_t above_y = (int32_t)in->box_y - (int32_t)gap - (int32_t)gh;
-    int flip = (in->box_y < 36u) || (above_y < 2);
-    if (!flip && (in->sharp_on || in->nr_always) && out->sharp_total_w > 0u) {
-        int32_t top_bottom = (int32_t)out->sharp_y + (int32_t)out->sharp_total_h + 4;
-        int overlap_x = ((int32_t)gx < (int32_t)(out->sharp_x + out->sharp_total_w + 4u)) &&
-                        ((int32_t)(gx + gw) > (int32_t)out->sharp_x);
-        if (overlap_x && above_y < top_bottom) {
-            flip = 1;
-        }
-    }
-
-    int32_t max_gy = (sh > gh + 2u) ? (int32_t)(sh - gh - 2u) : 0;
-    int32_t min_gy = (max_gy >= 2) ? 2 : 0;
-    uint16_t gy;
-    if (flip) {
-        int32_t below_y = (int32_t)in->box_y + (int32_t)in->box_h + (int32_t)gap;
-        gy = clamp_u16(below_y, min_gy, max_gy);
-    } else {
-        gy = clamp_u16(above_y, min_gy, max_gy);
-    }
-
-    out->guide_x = gx;
-    out->guide_y = gy;
-    out->guide_w = gw;
-    out->guide_h = gh;
-    out->guide_flipped = (uint8_t)flip;
+    /* Concentric Focus Guide window locked to focus-box center (clipped at edges) */
+    compute_guide_window(in, sw, sh, is_evf, 0, 0,
+                         &out->guide_x, &out->guide_y, &out->guide_w, &out->guide_h);
+    out->guide_flipped = 0u;
 }
 
 uint32_t mf_hud_dirty_hash(const mf_hud_input_t *in,
@@ -826,19 +1019,21 @@ int mf_hud_compose_guide_sprite(const mf_hud_input_t *in,
                                 uint8_t *buf, uint32_t cap,
                                 uint16_t out_rect[4], uint32_t *out_bytes)
 {
-    if (!in || !snap || !buf || !out_rect || !out_bytes) return 0;
+    if (!in || !buf || !out_rect || !out_bytes) return 0;
     if (in->screen_w == 0u || in->screen_h == 0u) return 0;
-    if (!in->guide_on || !snap->valid || snap->dir == MF_GUIDE_DIR_NONE) return 0;
-
-    mf_hud_layout_t lay;
-    mf_hud_compute_layout(in, &lay);
-    if ((uint32_t)lay.guide_x + lay.guide_w > in->screen_w ||
-        (uint32_t)lay.guide_y + lay.guide_h > in->screen_h) {
+    if (in->guide_on != MF_GUIDE_STYLE_CANON && in->guide_on != MF_GUIDE_STYLE_TURN_HINT) {
         return 0;
     }
 
-    uint32_t gw = lay.guide_w;
-    uint32_t gh = lay.guide_h;
+    uint8_t is_evf = effective_evf(in, in->screen_w, in->screen_h);
+    int32_t cx = 0, cy = 0;
+    uint16_t gx = 0u, gy = 0u, gw16 = 0u, gh16 = 0u;
+    compute_guide_window(in, in->screen_w, in->screen_h, is_evf,
+                         &cx, &cy, &gx, &gy, &gw16, &gh16);
+    if (gw16 == 0u || gh16 == 0u) return 0;
+
+    uint32_t gw = gw16;
+    uint32_t gh = gh16;
     uint32_t stride = gw * 4u;
     uint32_t img_bytes = stride * gh;
     uint32_t pix_off = align4((uint32_t)sizeof(FxSceneImage));
@@ -854,45 +1049,120 @@ int mf_hud_compose_guide_sprite(const mf_hud_input_t *in,
     uint8_t *pix = buf + pix_off;
     for (uint32_t i = 0u; i < img_bytes; ++i) pix[i] = 0u;
 
-    int32_t mid_x = (int32_t)(gw >> 1);
-    int32_t spread_px = (int32_t)(((uint32_t)snap->spread_q8 * MF_HUD_MAX_SPREAD_PX + 127u) / 255u);
+    int32_t lcx = cx - (int32_t)gx;
+    int32_t lcy = cy - (int32_t)gy;
 
-    int turn_right = 0;
-    if (snap->dir == MF_GUIDE_DIR_FAR) {
-        turn_right = (in->ring_dir == 0u) ? 1 : 0;
-    } else if (snap->dir == MF_GUIDE_DIR_NEAR) {
-        turn_right = (in->ring_dir == 0u) ? 0 : 1;
-    }
+    uint8_t dir = (snap && snap->valid) ? snap->dir : MF_GUIDE_DIR_NONE;
+    uint8_t spread = (snap && snap->valid) ? snap->spread_q8 : 230u;
 
-    uint32_t top_rgb, left_rgb, right_rgb;
-    int32_t bias_x = 0;
-    if (snap->dir == MF_GUIDE_DIR_IN_FOCUS) {
-        top_rgb = left_rgb = right_rgb = MF_RGB_IN_FOCUS;
-        spread_px = 0;
+    if (in->guide_on == MF_GUIDE_STYLE_CANON) {
+        /* Mode 1: Authentic Canon EOS R radial-orbit 3-pointer guide (L/R = 0.242).
+         * Pure optical front/back depth indication (independent of ring_dir). */
+        int32_t r_orbit_q4 = (is_evf ? 78 : 62) * 16;
+        int32_t len_q4     = (is_evf ? 19 : 15) * 16;
+        int32_t hw_q4      = (is_evf ? 80 : 64); /* 5.0 px EVF / 4.0 px LCD half-base */
+        int32_t gap_q4     = 24;                 /* 1.5 px tip clearance at orbit */
+        int32_t theta      = 12 + (int32_t)(((uint32_t)spread * 48u + 127u) / 255u);
+        if (theta < 12) theta = 12;
+        if (theta > 60) theta = 60;
+
+        if (dir == MF_GUIDE_DIR_IN_FOCUS) {
+            /* Opposed tip-to-tip green pointers at 12 o'clock */
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, 0,
+                               r_orbit_q4 + gap_q4, r_orbit_q4 + len_q4, hw_q4,
+                               MF_RGB_IN_FOCUS, 2);
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, 0,
+                               r_orbit_q4 - gap_q4, r_orbit_q4 - len_q4, hw_q4,
+                               MF_RGB_IN_FOCUS, 2);
+        } else if (dir == MF_GUIDE_DIR_FAR) {
+            /* Back-focused: middle inner pointing outward, outer pair pointing inward */
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, 0,
+                               r_orbit_q4 - gap_q4, r_orbit_q4 - len_q4, hw_q4,
+                               MF_RGB_WHITE, 2);
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, -theta,
+                               r_orbit_q4 + gap_q4, r_orbit_q4 + len_q4, hw_q4,
+                               MF_RGB_WHITE, 2);
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, +theta,
+                               r_orbit_q4 + gap_q4, r_orbit_q4 + len_q4, hw_q4,
+                               MF_RGB_WHITE, 2);
+        } else {
+            /* Front-focused (white) OR Searching/Out-of-Range (neutral gray always visible) */
+            uint32_t col = (dir == MF_GUIDE_DIR_NEAR) ? MF_RGB_WHITE : MF_RGB_SEARCH;
+            int32_t ang  = (dir == MF_GUIDE_DIR_NEAR) ? theta : 60;
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, 0,
+                               r_orbit_q4 + gap_q4, r_orbit_q4 + len_q4, hw_q4,
+                               col, 2);
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, -ang,
+                               r_orbit_q4 - gap_q4, r_orbit_q4 - len_q4, hw_q4,
+                               col, 2);
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, +ang,
+                               r_orbit_q4 - gap_q4, r_orbit_q4 - len_q4, hw_q4,
+                               col, 2);
+        }
     } else {
-        top_rgb = MF_RGB_WHITE;
-        left_rgb  = turn_right ? MF_RGB_WHITE : MF_RGB_AMBER;
-        right_rgb = turn_right ? MF_RGB_AMBER : MF_RGB_WHITE;
-        bias_x = turn_right ? 4 : -4;
+        /* Mode 2: Focus Ring Turn Hint — all 3 arrows ALWAYS point radially inward toward
+         * focus-box center, with a subtle 1 px translucent reference ring and orange turn hint
+         * linked to ring_dir (N / R). */
+        int32_t r_tip_q4  = (is_evf ? 54 : 42) * 16;
+        int32_t len_q4    = (is_evf ? 26 : 21) * 16;
+        int32_t hw_q4     = (is_evf ? 104 : 84); /* 6.5 px EVF / 5.25 px LCD half-base */
+        int32_t r_ring_px = is_evf ? 50 : 39;
+
+        uint32_t ring_rgb = (dir == MF_GUIDE_DIR_IN_FOCUS) ? MF_RGB_IN_FOCUS
+                          : ((dir == MF_GUIDE_DIR_NONE) ? MF_RGB_SEARCH : MF_RGB_WHITE);
+        uint32_t ring_a   = (dir == MF_GUIDE_DIR_IN_FOCUS) ? 135u
+                          : ((dir == MF_GUIDE_DIR_NONE) ? 80u : 95u);
+        draw_subtle_ring(pix, gw, gh, lcx, lcy, r_ring_px, ring_rgb, ring_a);
+
+        /* Fixed bottom arrow at 6 o'clock pointing inward (up toward center) */
+        uint32_t bot_rgb = (dir == MF_GUIDE_DIR_IN_FOCUS) ? MF_RGB_IN_FOCUS
+                         : ((dir == MF_GUIDE_DIR_NONE) ? MF_RGB_SEARCH : MF_RGB_WHITE);
+        draw_aa_radial_tri(pix, gw, gh, lcx, lcy, 180,
+                           r_tip_q4, r_tip_q4 + len_q4, hw_q4,
+                           bot_rgb, 2);
+
+        if (dir == MF_GUIDE_DIR_IN_FOCUS) {
+            /* Converged top arrow at 12 o'clock in bright green */
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, 0,
+                               r_tip_q4, r_tip_q4 + len_q4, hw_q4,
+                               MF_RGB_IN_FOCUS, 2);
+        } else if (dir == MF_GUIDE_DIR_NONE) {
+            /* Searching / out of range: symmetric neutral gray */
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, -58,
+                               r_tip_q4, r_tip_q4 + len_q4, hw_q4,
+                               MF_RGB_SEARCH, 2);
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, +58,
+                               r_tip_q4, r_tip_q4 + len_q4, hw_q4,
+                               MF_RGB_SEARCH, 2);
+        } else {
+            /* Active directional turn hint linked with ring_dir (0=N, 1=R).
+             * Nikon standard (N): FAR (back-focused) -> twist right to focus closer;
+             *                     NEAR (front-focused) -> twist left to focus farther.
+             * Reversed (R): opposite twist direction.
+             * When turn_right == 1: left arrow highlights ORANGE, right arrow stays WHITE. */
+            int32_t theta = 14 + (int32_t)(((uint32_t)spread * 44u + 127u) / 255u);
+            if (theta < 14) theta = 14;
+            if (theta > 58) theta = 58;
+
+            int turn_right = (dir == MF_GUIDE_DIR_FAR)
+                             ? ((in->ring_dir == 0u) ? 1 : 0)
+                             : ((in->ring_dir == 0u) ? 0 : 1);
+            uint32_t left_rgb  = turn_right ? MF_RGB_AMBER : MF_RGB_WHITE;
+            uint32_t right_rgb = turn_right ? MF_RGB_WHITE : MF_RGB_AMBER;
+
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, -theta,
+                               r_tip_q4, r_tip_q4 + len_q4, hw_q4,
+                               left_rgb, 2);
+            draw_aa_radial_tri(pix, gw, gh, lcx, lcy, +theta,
+                               r_tip_q4, r_tip_q4 + len_q4, hw_q4,
+                               right_rgb, 2);
+        }
     }
 
-    draw_tri_down(pix, gw, gh, mid_x, 2, 8, top_rgb, MF_RGB_OUTLINE);
-
-    if (spread_px == 0) {
-        draw_tri_up(pix, gw, gh, mid_x, 13, 8, left_rgb, MF_RGB_OUTLINE);
-    } else {
-        int32_t lx = mid_x - spread_px + bias_x;
-        int32_t rx = mid_x + spread_px + bias_x;
-        if (lx < 9) lx = 9;
-        if (rx > (int32_t)gw - 10) rx = (int32_t)gw - 10;
-        draw_tri_up(pix, gw, gh, lx, 13, 8, left_rgb, MF_RGB_OUTLINE);
-        draw_tri_up(pix, gw, gh, rx, 13, 8, right_rgb, MF_RGB_OUTLINE);
-    }
-
-    out_rect[0] = lay.guide_x;
-    out_rect[1] = lay.guide_y;
-    out_rect[2] = lay.guide_w;
-    out_rect[3] = lay.guide_h;
+    out_rect[0] = gx;
+    out_rect[1] = gy;
+    out_rect[2] = gw16;
+    out_rect[3] = gh16;
     *out_bytes = pix_off + img_bytes;
     return 1;
 }
@@ -940,8 +1210,7 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
     uint8_t is_evf = effective_evf(in, in->screen_w, in->screen_h);
 
     /* Nikon stock Focus Distance bar style (BMP[2396]/BMP[2397] + 0x40420194):
-     * transparent open-top U-bracket (3 px end ticks + 2 px bottom rail) +
-     * inner white fill bar inset by 2 px on all 4 sides inside a 2 px pure-black stroke. */
+     * transparent open-top U-bracket + pure-white fill bar inside 2 px pure-black stroke. */
     if (show_bar) {
         int32_t bw = (int32_t)lay.sharp_w;
         int32_t bh = (int32_t)lay.sharp_h;
@@ -951,7 +1220,6 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
             ? (int32_t)(((uint32_t)max_fill * (uint32_t)meter->fill_q8 + 127u) / 255u) : 0;
         if (fill_px > max_fill) fill_px = max_fill;
 
-        /* Pass 1: 2 px pure-black outer strokes */
         fill_rect_rgba(pix, tw, th, 0, by, 7, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
         fill_rect_rgba(pix, tw, th, bw - 7, by, bw, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
         fill_rect_rgba(pix, tw, th, 0, by + bh - 6, bw, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
@@ -961,7 +1229,6 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
             fill_rect_rgba(pix, tw, th, 5, by, fx1, by + bh - 4, MF_RGB_BAR_OUTLINE, 0xFFu);
         }
 
-        /* Pass 2: pure-white foreground strokes & fill */
         fill_rect_rgba(pix, tw, th, 2, by + 2, 5, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
         fill_rect_rgba(pix, tw, th, bw - 5, by + 2, bw - 2, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
         fill_rect_rgba(pix, tw, th, 2, by + bh - 4, bw - 2, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);

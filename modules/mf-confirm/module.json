@@ -36,7 +36,7 @@
       },
       {
         "key": "focus_guide_3arrow",
-        "max": 1
+        "max": 2
       },
       {
         "key": "sharpness_bar",
@@ -95,11 +95,31 @@
           "ja": "フォーカスガイド"
         },
         "help": {
-          "en": "Show 3-arrow focus guide above the\nactive focus box in MF mode for CPU\nand non-CPU lenses. Green in focus.",
-          "sc": "在 MF 模式下于对焦框旁显示三箭头\n向导，指示拧动方向与离焦幅度，合焦\n时合拢变绿。CPU 与非 CPU 镜头均可用。",
-          "tc": "在 MF 模式下於對焦框旁顯示三箭頭\n嚮導，指示轉動方向與離焦幅度，合焦\n時合攏變綠。CPU 與非 CPU 鏡頭均可用。",
-          "ja": "MF時にAF枠の上へ3矢印ガイドを\n表示し、回転方向とズレ量を示します。\nCPU・非CPUレンズ両対応。"
-        }
+          "en": "Canon radial pointers or focus ring\nturn hint around the MF focus box.",
+          "sc": "在手动对焦框周围显示佳能径向对焦向导\n或对焦环旋转方向指示。",
+          "tc": "在手動對焦框周圍顯示佳能徑向對焦嚮導\n或對焦環旋轉方向指示。",
+          "ja": "MF枠の周囲にキヤノン式または回転方向\nのフォーカスガイドを表示します。"
+        },
+        "choices": [
+          {
+            "en": "Off",
+            "sc": "关",
+            "tc": "關",
+            "ja": "しない"
+          },
+          {
+            "en": "Canon",
+            "sc": "佳能",
+            "tc": "佳能",
+            "ja": "キヤノン"
+          },
+          {
+            "en": "Focus Ring Turn Hint",
+            "sc": "对焦环旋转指示",
+            "tc": "對焦環旋轉指示",
+            "ja": "フォーカスリング回転方向"
+          }
+        ]
       },
       {
         "key": "sharpness_bar",
@@ -110,10 +130,10 @@
           "ja": "合焦鮮鋭度インジケーター"
         },
         "help": {
-          "en": "Show a monochrome contrast peak bar\nat top center in MF mode. Helps in\nlow light on CPU and non-CPU lenses.",
-          "sc": "在 MF 模式下于画面顶部居中显示黑白\n反差锐度条，方便暗光或低纹理场景\n判断焦点峰值。CPU 与非 CPU 均可用。",
-          "tc": "在 MF 模式下於畫面頂部居中顯示黑白\n反差銳度條，方便暗光或低紋理場景\n判斷焦點峰值。CPU 與非 CPU 均可用。",
-          "ja": "MF時に画面上部中央へモノクロの\nコントラスト鮮鋭度バーを表示します。\n暗所でのピント確認に便利です。"
+          "en": "Show live contrast sharpness meter below\nthe focus distance scale in MF mode.",
+          "sc": "手动对焦时在对焦距离标尺下方实时显示\n当前区域的反差锐度进度条。",
+          "tc": "手動對焦時在對焦距離標尺下方即時顯示\n目前區域的反差銳度進度條。",
+          "ja": "MF時にフォーカス距離指標の下へ現在の\nコントラスト鮮鋭度バーを表示します。"
         }
       },
       {
@@ -125,10 +145,10 @@
           "ja": "フォーカスリング方向"
         },
         "help": {
-          "en": "Set focus guide rotation hint to\nStandard (N) or Reversed (R).\nDoes not alter lens optics.",
-          "sc": "选择对焦向导的旋转方向提示：\n标准 (N) 或反向 (R)。",
-          "tc": "選擇對焦嚮導的旋轉方向提示：\n標準 (N) 或反向 (R)。",
-          "ja": "フォーカスガイドの回転方向ヒントを\n標準 (N) と反転 (R) で切り替えます。"
+          "en": "Match lens ring direction for the Focus\nRing Turn Hint guide (N or R).",
+          "sc": "适配镜头的对焦环拧动方向，联动\n“对焦环旋转指示”的橙色高亮箭头。",
+          "tc": "適配鏡頭的對焦環轉動方向，聯動\n「對焦環旋轉指示」的橘色高亮箭頭。",
+          "ja": "フォーカスリング回転方向ガイドのハイラ\nイト向きをレンズの回転方向に合わせます。"
         },
         "choices": [
           {
@@ -204,6 +224,14 @@
       "kind": "BL",
       "handler": "mf_confirm_admit_entry",
       "why": "Rangefinder admission call 3 (bl 0x40DEFC30 before non-CPU rangefinder gate)"
+    },
+    {
+      "va": "0x40380A9C",
+      "stock": "20030014",
+      "kind": "B",
+      "handler": "mf_confirm_plane3_box_entry",
+      "before": "z8_fp_plane3_box_entry",
+      "why": "Read-only observer of live Plane-3 focus box pixel rect before stock 0x4038171C / face-priority"
     }
   ]
 }

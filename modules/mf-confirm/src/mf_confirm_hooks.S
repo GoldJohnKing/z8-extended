@@ -46,4 +46,15 @@ mf_confirm_admit_entry:
     ldp  x29, x30, [sp], #16
     ret
 
+    .global mf_confirm_plane3_box_entry
+    .type   mf_confirm_plane3_box_entry, %function
+mf_confirm_plane3_box_entry:
+    stp  x29, x30, [sp, #-32]!
+    mov  x29, sp
+    stp  x0, x1, [sp, #16]
+    bl   mf_confirm_plane3_observe_c
+    ldp  x0, x1, [sp, #16]
+    ldp  x29, x30, [sp], #32
+    b    mf_confirm_plane3_box_entry_next
+
     .ltorg

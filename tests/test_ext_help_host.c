@@ -275,7 +275,7 @@ static void test_modules(void) {
 
 #else
 
-/* The order in the runner. Burst pre-capture has no menu. */
+/* The order in the runner. c-burst has no menu. */
 enum { HS_RATE, VIDEO_DUAL, DX_FX, DX_FX_SIM, GYROFLOW, AIRDROP, MENU_MODULES };
 
 static uint8_t applied[MENU_MODULES][2];

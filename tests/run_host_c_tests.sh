@@ -337,7 +337,7 @@ import sys
 from pathlib import Path
 from core.pipeline import features, zone
 manifests = zone.load_manifests(Path('.'))
-full_menu = ['hs-rate', 'burst-precapture', 'video-dual-card', 'dx-fx', 'dx-fx-sim', 'gyroflow', 'airdrop']
+full_menu = ['hs-rate', 'c-burst', 'video-dual-card', 'dx-fx', 'dx-fx-sim', 'gyroflow', 'airdrop']
 for name, modules in (('none', []), ('six', full_menu)):
     Path(sys.argv[1], f'features_{name}.c').write_text(features.generate_c(modules, manifests), encoding='utf-8')
 for count in (7, 20):

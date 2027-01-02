@@ -73,10 +73,30 @@ static void draw_tri_up(uint8_t *img, uint32_t w, uint32_t h,
     }
 }
 
-static void draw_glyph_5x7(uint8_t *img, uint32_t w, uint32_t h,
-                           int32_t ox, int32_t oy, uint32_t scale,
-                           const uint8_t rows[7], uint32_t rgb)
+static void draw_glyph_5x7_outlined(uint8_t *img, uint32_t w, uint32_t h,
+                                    int32_t ox, int32_t oy, uint32_t scale,
+                                    const uint8_t rows[7],
+                                    uint32_t fg_rgb, uint32_t outline_rgb)
 {
+    /* 1 px dark outline pass */
+    for (uint32_t r = 0u; r < 7u; ++r) {
+        uint8_t bits = rows[r];
+        for (uint32_t c = 0u; c < 5u; ++c) {
+            if (!(bits & (1u << c))) continue;
+            for (uint32_t sy = 0u; sy < scale; ++sy) {
+                for (uint32_t sx = 0u; sx < scale; ++sx) {
+                    int32_t px = ox + (int32_t)(c * scale + sx);
+                    int32_t py = oy + (int32_t)(r * scale + sy);
+                    for (int32_t dy = -1; dy <= 1; ++dy) {
+                        for (int32_t dx = -1; dx <= 1; ++dx) {
+                            put_rgba(img, w, h, px + dx, py + dy, outline_rgb, 0xE6u);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    /* Crisp foreground pass */
     for (uint32_t r = 0u; r < 7u; ++r) {
         uint8_t bits = rows[r];
         for (uint32_t c = 0u; c < 5u; ++c) {
@@ -86,7 +106,7 @@ static void draw_glyph_5x7(uint8_t *img, uint32_t w, uint32_t h,
                     put_rgba(img, w, h,
                              ox + (int32_t)(c * scale + sx),
                              oy + (int32_t)(r * scale + sy),
-                             rgb, 0xFFu);
+                             fg_rgb, 0xFFu);
                 }
             }
         }
@@ -395,10 +415,15 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
         if (fill_px > inner_w) fill_px = inner_w;
         for (uint32_t y = 0u; y < bh && y < th; ++y) {
             for (uint32_t x = 0u; x < bw && x < tw; ++x) {
+                int border = (x == 0u || x + 1u == bw || y == 0u || y + 1u == bh);
                 int inside = (x >= 2u && x < 2u + fill_px && y >= 2u && y + 2u < bh);
-                put_rgba(pix, tw, th, (int32_t)x, (int32_t)y,
-                         inside ? MF_RGB_BAR_FILL : MF_RGB_BAR_BG,
-                         inside ? 0xFFu : 0xD9u);
+                if (border) {
+                    put_rgba(pix, tw, th, (int32_t)x, (int32_t)y, MF_RGB_BAR_BORDER, 0xE6u);
+                } else if (inside) {
+                    put_rgba(pix, tw, th, (int32_t)x, (int32_t)y, MF_RGB_BAR_FILL, 0xFFu);
+                } else {
+                    put_rgba(pix, tw, th, (int32_t)x, (int32_t)y, MF_RGB_BAR_BG, 0xC0u);
+                }
             }
         }
     }
@@ -409,14 +434,11 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
         uint32_t gh = 7u * scale;
         uint32_t bx = show_bar ? (uint32_t)(lay.nr_x - lay.sharp_x) : 0u;
         uint32_t bw_nr = (tw > bx) ? (tw - bx) : 0u;
-        for (uint32_t y = 0u; y < th; ++y) {
-            for (uint32_t x = bx; x < bx + bw_nr && x < tw; ++x) {
-                put_rgba(pix, tw, th, (int32_t)x, (int32_t)y, MF_RGB_BAR_BG, 0xD9u);
-            }
-        }
         int32_t gx = (int32_t)bx + (int32_t)((bw_nr > gw) ? ((bw_nr - gw) >> 1) : 0u);
         int32_t gy = (int32_t)((th > gh) ? ((th - gh) >> 1) : 0u);
-        draw_glyph_5x7(pix, tw, th, gx, gy, scale, in->ring_dir ? glyph_R : glyph_N, MF_RGB_NR_BADGE);
+        draw_glyph_5x7_outlined(pix, tw, th, gx, gy, scale,
+                                in->ring_dir ? glyph_R : glyph_N,
+                                MF_RGB_NR_BADGE, MF_RGB_OUTLINE);
     }
 
     out_rect[0] = lay.sharp_x;

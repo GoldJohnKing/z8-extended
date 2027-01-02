@@ -26,7 +26,7 @@ static void overlay_worker(void *arg)
 #endif
             ++u->poll_count;
             int sq = z8_nf_mod_enabled(Z8_NF_MOD_SQ);
-            int ext_ovl = (z8_mf_confirm_overlay_built() || z8_focus_distance_overlay_built()) ? 1 : 0;
+            int ext_ovl = z8_mf_confirm_overlay_built() ? 1 : 0;
             if (sq || z8_nf_mod_enabled(Z8_NF_MOD_FACEPRIO) || ext_ovl) {
                 if (sq) z8_sq_imenu_poll_redraw();
                 indicator(u, 0u);
@@ -41,7 +41,7 @@ static void overlay_worker(void *arg)
 void live_runtime_boot(void)
 {
 #if defined(Z8_NO_SQ_VIDEO) && defined(Z8_NO_FACE_PRIORITY) && defined(Z8_NO_USB_DIAG) && !defined(Z8_PHOTO_PIPELINE)
-    if (!z8_mf_confirm_overlay_built() && !z8_focus_distance_overlay_built()) {
+    if (!z8_mf_confirm_overlay_built()) {
         return; /* No resident overlay or diagnostics consumer in this build. */
     }
 #endif

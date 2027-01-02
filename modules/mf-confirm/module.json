@@ -59,83 +59,83 @@
   },
   "menu": {
     "title": {
-      "en": "MF Confirm (Non-CPU)",
-      "sc": "非 CPU 镜头合焦辅助",
-      "tc": "非 CPU 鏡頭合焦輔助",
-      "ja": "非CPU MF合焦補助"
+      "en": "MF Assist",
+      "sc": "手动对焦辅助",
+      "tc": "手動對焦輔助",
+      "ja": "MFアシスト"
     },
     "help": {
-      "en": "Enable stock MF focus confirmation,\n3-arrow Focus Guide and sharpness\nbar for non-CPU manual lenses.\nCPU lenses pass through untouched.",
-      "sc": "为无触点手动镜头启用原厂合焦确认、\n3 箭头对焦向导与亮度锐度条。\n电子镜头自动直通原厂行为。",
-      "tc": "為無觸點手動鏡頭啟用原廠合焦確認、\n3 箭頭對焦嚮導與亮度銳度條。\n電子鏡頭自動直通原廠行為。",
-      "ja": "非CPU手動レンズで純正MF合焦表示、\n3矢印ガイド、鮮鋭度バーを有効化。\n電子レンズは純正動作のままです。"
+      "en": "Manual focus aids: non-CPU focus\nconfirm unlock, 3-arrow Focus Guide\nand sharpness indicator in MF mode\nfor both CPU and non-CPU lenses.",
+      "sc": "手动对焦辅助：支持非 CPU 镜头合焦\n确认，以及适用于 CPU 与非 CPU 镜头\n的对焦向导和合焦锐度指示器。",
+      "tc": "手動對焦輔助：支援非 CPU 鏡頭合焦\n確認，以及適用於 CPU 與非 CPU 鏡頭\n的對焦嚮導與合焦銳度指示器。",
+      "ja": "MF補助：非CPUレンズ合焦確認、\nおよびCPU・非CPUレンズ両対応の\nフォーカスガイドと鮮鋭度表示。"
     },
     "rows": [
       {
         "key": "master_enable",
         "title": {
-          "en": "MF confirm unlock",
-          "sc": "原厂合焦确认解锁",
-          "tc": "原廠合焦確認解鎖",
-          "ja": "純正合焦確認ロック解除"
+          "en": "Non-CPU Focus Confirm",
+          "sc": "非 CPU 镜头合焦确认",
+          "tc": "非 CPU 鏡頭合焦確認",
+          "ja": "非CPUレンズ合焦確認"
         },
         "help": {
-          "en": "Off: stock behavior.\nOn: unlock green focus box and\nrangefinder arrows on non-CPU\nlenses including MF subject detect.",
-          "sc": "关闭：保持原厂行为。\n开启：为非 CPU 镜头解锁绿框与\n左下角合焦提示，保留主体侦测。",
-          "tc": "關閉：保持原廠行為。\n開啟：為非 CPU 鏡頭解鎖綠框與\n左下角合焦提示，保留主體偵測。",
-          "ja": "OFF：純正動作。\nON：非CPUレンズで緑枠と合焦\n表示を有効化。被写体検出も対応。"
+          "en": "Off: stock behavior.\nOn: enable green focus box and\nrangefinder arrows on contactless\nlenses. CPU lenses pass through.",
+          "sc": "关闭：保持原厂行为。\n开启：为无触点镜头开启绿框与左下角\n合焦提示。CPU 镜头不受影响。",
+          "tc": "關閉：保持原廠行為。\n開啟：為無觸點鏡頭開啟綠框與左下角\n合焦提示。CPU 鏡頭不受影響。",
+          "ja": "OFF：純正動作。\nON：非CPUレンズで緑枠と合焦表示\nを有効化。CPUレンズには影響なし。"
         }
       },
       {
         "key": "focus_guide_3arrow",
         "title": {
-          "en": "Focus Guide (3-Arrow)",
-          "sc": "3 箭头对焦向导",
-          "tc": "3 箭頭對焦嚮導",
-          "ja": "3矢印フォーカスガイド"
+          "en": "Focus Guide",
+          "sc": "对焦向导",
+          "tc": "對焦嚮導",
+          "ja": "フォーカスガイド"
         },
         "help": {
-          "en": "Draw a 3-arrow Focus Guide over\nthe active AF box driven by signed\nPDAF defocus. Turns green in focus.",
-          "sc": "在当前活动对焦框旁显示 3 箭头\n对焦向导，由有符号 PDAF 离焦驱动，\n合焦时合拢并变绿。",
-          "tc": "在目前活動對焦框旁顯示 3 箭頭\n對焦嚮導，由有符號 PDAF 離焦驅動，\n合焦時合攏並變綠。",
-          "ja": "有効AF枠の上に3矢印ガイドを表示。\nPDAFデフォーカス量に連動し、\n合焦時に閉じて緑になります。"
+          "en": "Show 3-arrow focus guide above the\nactive focus box in MF mode for CPU\nand non-CPU lenses. Green in focus.",
+          "sc": "在 MF 模式下于对焦框旁显示三箭头\n向导，指示拧动方向与离焦幅度，合焦\n时合拢变绿。CPU 与非 CPU 镜头均可用。",
+          "tc": "在 MF 模式下於對焦框旁顯示三箭頭\n嚮導，指示轉動方向與離焦幅度，合焦\n時合攏變綠。CPU 與非 CPU 鏡頭均可用。",
+          "ja": "MF時にAF枠の上へ3矢印ガイドを\n表示し、回転方向とズレ量を示します。\nCPU・非CPUレンズ両対応。"
         }
       },
       {
         "key": "sharpness_bar",
         "title": {
-          "en": "Sharpness Bar (Y-Luma)",
-          "sc": "亮度梯度锐度条",
-          "tc": "亮度梯度銳度條",
-          "ja": "輝度鮮鋭度バー"
+          "en": "Sharpness Indicator",
+          "sc": "合焦锐度指示器",
+          "tc": "合焦銳度指示器",
+          "ja": "合焦鮮鋭度インジケーター"
         },
         "help": {
-          "en": "Show a top-center Y-plane gradient\nsharpness meter at 64 ms cadence\nfor low-light or low-texture scenes.",
-          "sc": "在画面顶部居中显示亮度梯度锐度条\n（64 ms 采样），用于暗光或\n无相位纹理场景的纯反差辅助。",
-          "tc": "在畫面頂部居中顯示亮度梯度銳度條\n（64 ms 取樣），用於暗光或\n無相位紋理場景的純反差輔助。",
-          "ja": "画面上部中央に輝度勾配バーを\n64 ms周期で表示。暗所や低コント\nラスト時の補助に使えます。"
+          "en": "Show a monochrome contrast peak bar\nat top center in MF mode. Helps in\nlow light on CPU and non-CPU lenses.",
+          "sc": "在 MF 模式下于画面顶部居中显示黑白\n反差锐度条，方便暗光或低纹理场景\n判断焦点峰值。CPU 与非 CPU 均可用。",
+          "tc": "在 MF 模式下於畫面頂部居中顯示黑白\n反差銳度條，方便暗光或低紋理場景\n判斷焦點峰值。CPU 與非 CPU 均可用。",
+          "ja": "MF時に画面上部中央へモノクロの\nコントラスト鮮鋭度バーを表示します。\n暗所でのピント確認に便利です。"
         }
       },
       {
         "key": "ring_dir",
         "title": {
-          "en": "Focus ring direction",
-          "sc": "对焦环转向",
-          "tc": "對焦環轉向",
-          "ja": "フォーカスリング回転方向"
+          "en": "Focus Ring Direction",
+          "sc": "对焦环方向",
+          "tc": "對焦環方向",
+          "ja": "フォーカスリング方向"
         },
         "help": {
-          "en": "Flip the Focus Guide rotation hint\nbetween Nikon (N) and Reversed (R).\nDoes not alter stock PDAF sign.",
-          "sc": "切换 3 箭头旋转提示方向：\nNikon (N) 或反向 (R)。\n不修改原厂 PDAF 物理符号。",
-          "tc": "切換 3 箭頭旋轉提示方向：\nNikon (N) 或反向 (R)。\n不修改原廠 PDAF 物理符號。",
-          "ja": "3矢印の回転ヒントをNikon (N)と\n反転 (R)で切り替えます。\n純正PDAF符号は変更しません。"
+          "en": "Set focus guide rotation hint to\nStandard (N) or Reversed (R).\nDoes not alter lens optics.",
+          "sc": "选择对焦向导的旋转方向提示：\n标准 (N) 或反向 (R)。",
+          "tc": "選擇對焦嚮導的旋轉方向提示：\n標準 (N) 或反向 (R)。",
+          "ja": "フォーカスガイドの回転方向ヒントを\n標準 (N) と反転 (R) で切り替えます。"
         },
         "choices": [
           {
-            "en": "Nikon (N)",
-            "sc": "尼康方向 (N)",
-            "tc": "尼康方向 (N)",
-            "ja": "ニコン方向 (N)"
+            "en": "Standard (N)",
+            "sc": "标准 (N)",
+            "tc": "標準 (N)",
+            "ja": "標準 (N)"
           },
           {
             "en": "Reversed (R)",
@@ -148,16 +148,16 @@
       {
         "key": "nr_badge_always",
         "title": {
-          "en": "N/R direction badge",
-          "sc": "N/R 转向角标",
-          "tc": "N/R 轉向角標",
-          "ja": "N/R 方向バッジ"
+          "en": "Show N/R Badge",
+          "sc": "显示 N/R 标记",
+          "tc": "顯示 N/R 標記",
+          "ja": "N/Rマーク表示"
         },
         "help": {
-          "en": "Auto: show badge with sharpness bar\nwhen reversed.\nAlways: show N or R badge whenever\nMF assist HUD is active.",
-          "sc": "自动：反向且开启锐度条时显示。\n常驻：开启辅助 HUD 时始终显示\nN 或 R 转向角标。",
-          "tc": "自動：反向且開啟銳度條時顯示。\n常駐：開啟輔助 HUD 時始終顯示\nN 或 R 轉向角標。",
-          "ja": "自動：反転かつバー有効時に表示。\n常時：MF補助HUDの表示中に\nNまたはRを常に表示します。"
+          "en": "Auto: show N/R beside the sharpness\nindicator when active.\nAlways: always show N or R in MF.",
+          "sc": "自动：随合焦锐度指示器一同显示。\n始终：在 MF 模式下始终显示 N 或 R。",
+          "tc": "自動：隨合焦銳度指示器一同顯示。\n始終：在 MF 模式下始終顯示 N 或 R。",
+          "ja": "自動：鮮鋭度バーと合わせて表示。\n常時：MF中は常にN/Rを表示します。"
         },
         "choices": [
           {
@@ -168,8 +168,8 @@
           },
           {
             "en": "Always",
-            "sc": "常驻",
-            "tc": "常駐",
+            "sc": "始终",
+            "tc": "始終",
             "ja": "常時"
           }
         ]
@@ -203,7 +203,7 @@
       "stock": "630d0194",
       "kind": "BL",
       "handler": "mf_confirm_admit_entry",
-      "why": "0x04200051 handler admission call 3 (bl 0x40DEFC30 before ring push 0x40DB4420)"
+      "why": "Rangefinder admission call 3 (bl 0x40DEFC30 before non-CPU rangefinder gate)"
     }
   ]
 }

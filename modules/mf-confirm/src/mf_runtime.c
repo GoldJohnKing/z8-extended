@@ -168,31 +168,36 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
         return 0u;
     }
 
-    if (!mf_rt_system_ready() || mf_confirm_is_shutdown() ||
-        !__atomic_load_n(&mf_confirm_enabled_flag, __ATOMIC_ACQUIRE)) {
+    if (!mf_rt_system_ready() || mf_confirm_is_shutdown()) {
+        mf_reset_worker_cache();
+        return 0u;
+    }
+
+    uint8_t master_on = mf_confirm_get_cfg(MF_CFG_MASTER);
+    uint8_t guide_on  = mf_confirm_get_cfg(MF_CFG_GUIDE);
+    uint8_t sharp_on  = mf_confirm_get_cfg(MF_CFG_SHARP);
+    uint8_t ring_dir  = mf_confirm_get_cfg(MF_CFG_RING_DIR);
+    uint8_t nr_always = mf_confirm_get_cfg(MF_CFG_NR_ALWAYS);
+
+    if (!master_on && !guide_on && !sharp_on && !nr_always) {
         mf_reset_worker_cache();
         return 0u;
     }
 
 #ifndef V71R7_HOST_TEST
-    uint32_t mf_mode   = *(const volatile uint32_t *)(uintptr_t)Z8_DRAM_MF_MODE_VA;
-    uint32_t lens_type = *(const volatile uint32_t *)(uintptr_t)Z8_DRAM_NONCPU_LENS_VA;
+    uint32_t mf_mode = *(const volatile uint32_t *)(uintptr_t)Z8_DRAM_MF_MODE_VA;
 #else
-    uint32_t mf_mode   = mf_runtime_host_env.mf_mode;
-    uint32_t lens_type = mf_runtime_host_env.lens_type;
+    uint32_t mf_mode = mf_runtime_host_env.mf_mode;
 #endif
     uint32_t now_ms = mf_rt_now_ms();
 
-    if (mf_mode != 0u || lens_type != 0u) {
+    /* Focus Guide and Sharpness Indicator run in MF mode on both CPU and non-CPU lenses.
+     * In AF-S / AF-C (mf_mode != 0), stay completely hidden and reset Trap Focus state. */
+    if (mf_mode != 0u) {
         mf_confirm_update_trap_state(&mf_confirm_gate_state, 0u, Z8_MF_RAW_NONE, now_ms);
         mf_reset_worker_cache();
         return 0u;
     }
-
-    uint8_t guide_on  = mf_confirm_get_cfg(MF_CFG_GUIDE);
-    uint8_t sharp_on  = mf_confirm_get_cfg(MF_CFG_SHARP);
-    uint8_t ring_dir  = mf_confirm_get_cfg(MF_CFG_RING_DIR);
-    uint8_t nr_always = mf_confirm_get_cfg(MF_CFG_NR_ALWAYS);
 
     /* Throttle hardware reads & Y-plane sampling to <= 30 Hz unless viewport changed. */
     if (mf_has_poll &&

@@ -61,16 +61,11 @@ extern int z8_mf_confirm_overlay_compose_guide(uint32_t vw, uint32_t vh, uint8_t
                                                uint16_t out_rect[4], uint32_t *out_bytes);
 extern int z8_mf_confirm_overlay_compose_sharp(uint32_t vw, uint32_t vh, uint8_t *buf, uint32_t cap,
                                                uint16_t out_rect[4], uint32_t *out_bytes);
-extern uint32_t z8_focus_distance_overlay_built(void);
-extern uint32_t z8_focus_distance_overlay_poll(uint32_t vw, uint32_t vh);
-extern int z8_focus_distance_overlay_compose(uint32_t vw, uint32_t vh, uint8_t *buf, uint32_t cap,
-                                             uint16_t out_rect[4], uint32_t *out_bytes);
 #define SKEL_ONLY_STATUS UINT32_C(0x28000000)
 #define SKEL_BUF_CAP     (uint32_t)(sizeof(FxSceneImage) + 320u * 480u * 4u)
-#define EXT_LAYER_COUNT  3u
+#define EXT_LAYER_COUNT  2u
 #define EXT_GUIDE_CAP    (uint32_t)(sizeof(FxSceneImage) + 96u * 96u * 4u)
 #define EXT_SHARP_CAP    (uint32_t)(sizeof(FxSceneImage) + 256u * 32u * 4u)
-#define EXT_FD_CAP       (uint32_t)(sizeof(FxSceneImage) + 200u * 48u * 4u)
 typedef struct {
     FxDemoScene scene;
     FxSceneCommand commands[4];
@@ -153,7 +148,7 @@ typedef struct {
     uint32_t skel_active,skel_need_erase,skel_has_prev,skel_status;
     uint16_t skel_prev_rect[4];
     uintptr_t skel_backing;
-    /* Bounded-sprite layers for mf-confirm (guide, sharp/NR) and focus-distance (appended: 0 ABI change). */
+    /* Bounded-sprite layers for mf-confirm (guide, sharp/NR) (appended: 0 ABI change). */
     UiOverlayLayer ext_layers[EXT_LAYER_COUNT];
 } UiState;
 _Static_assert(sizeof(FxSceneImage)==24u,"image ABI");
@@ -759,7 +754,7 @@ static __attribute__((noinline,minsize)) void indicator(UiState *u,uint32_t stat
     uint32_t photo=*(volatile uint32_t *)(uintptr_t)UINT64_C(0xa03bd062c)==0u;
     if(atomic_load(&u->shutdown)||atomic_load(&u->standby_pause)){u->lv_settle_us=0u;hide(u);return;}
     uint32_t is_sq=0u, is_ai=0u, aux_st=0u, skel_st=0u;
-    uint32_t ext_st[EXT_LAYER_COUNT]={0u,0u,0u};
+    uint32_t ext_st[EXT_LAYER_COUNT]={0u,0u};
     uint32_t ai_st=z8_ai_hud_status();
     int ai_panel=(ai_st!=0u)&&(((ai_st&UINT32_C(0x30000000))!=0u)||
                                ((ai_st&~UINT32_C(0xFF))==UINT32_C(0x48000000))||
@@ -769,16 +764,15 @@ static __attribute__((noinline,minsize)) void indicator(UiState *u,uint32_t stat
         status=ai_st;
         is_ai=1u;
     } else {
-        /* Corner badges (LIVE / S&Q / 60x60 Face Priority), stick-figure, MF Confirm,
-         * and Focus Distance show ONLY on pure LiveView (Page 0x5D7). */
+        /* Corner badges (LIVE / S&Q / 60x60 Face Priority), stick-figure, and MF Assist
+         * show ONLY on pure LiveView (Page 0x5D7). */
         if(!live_ui_pure_lv_page()){u->lv_settle_us=0u;hide(u);return;}
         skel_st=z8_pose18_stick_status();
         uint32_t probe_vw=u->display.attached?(u->display.viewport[2]-u->display.viewport[0]):720u;
         uint32_t probe_vh=u->display.attached?(u->display.viewport[3]-u->display.viewport[1]):480u;
         if(!probe_vw || !probe_vh){probe_vw=720u;probe_vh=480u;}
         ext_st[0]=z8_mf_confirm_overlay_poll(probe_vw,probe_vh,&ext_st[1]);
-        ext_st[2]=z8_focus_distance_overlay_poll(probe_vw,probe_vh);
-        int any_ext=(ext_st[0]|ext_st[1]|ext_st[2])!=0u;
+        int any_ext=(ext_st[0]|ext_st[1])!=0u;
         if(photo) {
             if(status&LIVE_REQUESTED) {
                 aux_st=ai_st; /* Coexist: LIVE (top-left) + 60x60 Face Priority (top-right). */
@@ -895,7 +889,6 @@ static __attribute__((noinline,minsize)) void indicator(UiState *u,uint32_t stat
         uint32_t avh=u->display.viewport[3]-u->display.viewport[1];
         if(avw && avh) {
             ext_st[0]=z8_mf_confirm_overlay_poll(avw,avh,&ext_st[1]);
-            ext_st[2]=z8_focus_distance_overlay_poll(avw,avh);
         }
     }
     icon32_lock();
@@ -918,7 +911,6 @@ static __attribute__((noinline,minsize)) void indicator(UiState *u,uint32_t stat
     icon32_compose_skel(u,skel_st);
     icon32_compose_ext_layer(u,&u->ext_layers[0],ext_st[0],EXT_GUIDE_CAP,z8_mf_confirm_overlay_compose_guide);
     icon32_compose_ext_layer(u,&u->ext_layers[1],ext_st[1],EXT_SHARP_CAP,z8_mf_confirm_overlay_compose_sharp);
-    icon32_compose_ext_layer(u,&u->ext_layers[2],ext_st[2],EXT_FD_CAP,z8_focus_distance_overlay_compose);
     icon32_compose(u,status,phase);u->display.error=0u;
     atomic_store_explicit(&u->gate,epoch|1u,memory_order_release);
     icon32_unlock(); /* present/attach acquire GUI exclusion themselves. */

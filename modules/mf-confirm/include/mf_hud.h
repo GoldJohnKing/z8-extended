@@ -18,9 +18,10 @@
 #define MF_RGB_WHITE            0xF8FAFCu /* High-contrast white */
 #define MF_RGB_AMBER            0xF59E0Bu /* Directional amber highlight */
 #define MF_RGB_OUTLINE          0x080808u /* 1 px dark outline */
-#define MF_RGB_BAR_BG           0x101010u /* Dark semi-transparent backdrop */
-#define MF_RGB_BAR_FILL         0x54DEDCu /* Cyan sharpness bar fill */
-#define MF_RGB_NR_BADGE         0xFFD386u /* Warm gold N/R badge */
+#define MF_RGB_BAR_BG           0x101010u /* Nikon stock dark translucent track */
+#define MF_RGB_BAR_BORDER       0xC8C8C8u /* 1 px subtle light-gray frame */
+#define MF_RGB_BAR_FILL         0xFFFFFFu /* Nikon stock pure-white fill */
+#define MF_RGB_NR_BADGE         0xFFFFFFu /* Pure-white N/R glyph with 1 px dark outline */
 
 typedef struct {
     uint16_t screen_w;

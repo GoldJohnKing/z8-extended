@@ -1178,16 +1178,5 @@ echo "Host ASan+UBSan+TSan: core Layer 0 Y-plane tap accessor (test_layer0_tap_h
   -o "$TMPDIR_TESTS/test_layer0_tap_host_tsan"
 "$TMPDIR_TESTS/test_layer0_tap_host_tsan"
 
-echo "Host ASan+UBSan: modules/focus-distance Q8 formatter, anchor, HUD and runtime (test_focus_distance_host.c)"
-"$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 \
-  -I"$ROOT/modules/focus-distance/include" -I"$ROOT/core/display/include" \
-  "$ROOT/tests/test_focus_distance_host.c" \
-  "$ROOT/modules/focus-distance/src/fd_format.c" \
-  "$ROOT/modules/focus-distance/src/fd_hud.c" \
-  "$ROOT/modules/focus-distance/src/fd_runtime.c" \
-  "$ROOT/core/display/scene.c" "$ROOT/core/display/memory.c" "$ROOT/core/display/fx_glyph_export.c" \
-  -o "$TMPDIR_TESTS/test_focus_distance_host"
-"$TMPDIR_TESTS/test_focus_distance_host"
-
 SUITES="$(grep -oE 'test_[a-z0-9_]+\.c"' "${BASH_SOURCE[0]}" | sort -u | wc -l | tr -d ' ')"
 echo "ALL $SUITES HOST C11 ASAN+UBSAN+TSAN TEST SUITES AND THE XM6 BRIDGE TESTS PASSED!"

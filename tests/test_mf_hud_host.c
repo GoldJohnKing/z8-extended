@@ -212,9 +212,36 @@ static void test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale(void)
     mf_runtime_host_env.now_ms = 1550u;
     assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) != 0u && sharp_st != 0u);
 
-    /* Safe Bypass (system_ready=0) immediately returns 0 */
-    mf_runtime_host_env.system_ready = 0u;
+    /* CPU lens (lens_type=2) in MF mode with master_enable=0 MUST still show Focus Guide & Sharpness Indicator */
+    uint8_t cpu_mf_cfg[5] = { 0u, 1u, 1u, 0u, 0u };
+    mf_confirm_apply(cpu_mf_cfg);
+    assert(mf_confirm_enabled_flag == 0u); /* 4 non-CPU unlock hooks stay OFF */
+    mf_runtime_host_env.lens_type = 2u;    /* Electronic Z lens */
+    mf_runtime_host_env.mf_mode = 0u;      /* MF mode */
     mf_runtime_host_env.now_ms = 1600u;
+    guide_st = z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st);
+    assert(guide_st != 0u && sharp_st != 0u);
+
+    /* Verify monochrome white sharpness bar pixels (#FFFFFF) and zero cyan (#54DEDC) */
+    assert(z8_mf_confirm_overlay_compose_sharp(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    int found_white = 0, found_cyan = 0;
+    for (uint32_t off = sizeof(FxSceneImage); off + 4u <= bytes; off += 4u) {
+        if (sbuf[off] == 0xFFu && sbuf[off + 1u] == 0xFFu && sbuf[off + 2u] == 0xFFu && sbuf[off + 3u] == 0xFFu)
+            found_white = 1;
+        if (sbuf[off] == 0x54u && sbuf[off + 1u] == 0xDEu && sbuf[off + 2u] == 0xDCu)
+            found_cyan = 1;
+    }
+    assert(found_white == 1 && found_cyan == 0);
+
+    /* Switching CPU lens to AF-C (mf_mode=2) immediately hides both HUD layers */
+    mf_runtime_host_env.mf_mode = 2u;
+    mf_runtime_host_env.now_ms = 1650u;
+    assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) == 0u && sharp_st == 0u);
+
+    /* Safe Bypass (system_ready=0) immediately returns 0 */
+    mf_runtime_host_env.mf_mode = 0u;
+    mf_runtime_host_env.system_ready = 0u;
+    mf_runtime_host_env.now_ms = 1700u;
     assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) == 0u && sharp_st == 0u);
 
     uint8_t off[5] = { 0u, 0u, 0u, 0u, 0u };

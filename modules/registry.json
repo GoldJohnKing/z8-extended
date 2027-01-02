@@ -256,18 +256,24 @@
       "summary": "Dual-model FACENP v3 + A1A P0 Re-ID state machine (sliding window, hysteresis, crossing recovery, P0A0 telemetry), native Photo f2 Custom Controls binding (short-press toggle / long-press 2x4 avatar grid), strict single-face center-box shoot enrollment with fast 1620x1080 zero-playback confirm, Plane 3 sky-blue VIP focus box, 5-point LAND5 alignment, voice/chime cues, and Sample Inspector Wall. Retires and zeroes .enroll_ux (0x40A06000..0x40A10000) to avoid the Legacy Movie Hook scratch alias."
     },
     "mf-confirm": {
+      "name": "Non-CPU MF Focus Confirmation, Focus Guide & Sharpness Bar",
+      "path": "modules/mf-confirm",
       "license": "GPL-3.0-only",
       "optional": true,
-      "default": true,
+      "default_enabled": true,
       "depends": ["core"],
-      "description": "Non-CPU MF confirmation unlock, Route B 3-arrow Focus Guide, Y-luma sharpness bar, and Trap Focus state export"
+      "banks": [],
+      "summary": "Unlocks stock MF focus confirmation and subject detection on non-CPU lenses, adds a Route B PDAF 3-arrow Focus Guide and Y-luma sharpness bar, and exports Trap Focus state."
     },
     "focus-distance": {
+      "name": "Electronic Lens Focus Distance Readout",
+      "path": "modules/focus-distance",
       "license": "GPL-3.0-only",
       "optional": true,
-      "default": true,
+      "default_enabled": true,
       "depends": ["core"],
-      "description": "Electronic Z and FTZ lens exact focus distance (0.01 m / infinity) readout above stock focus bar"
+      "banks": [],
+      "summary": "Displays exact focus distance (0.01 m) or infinity icon above the stock focus distance bar on electronic Z and FTZ lenses while excluding Power Zoom."
     },
     "lut-dial": {
       "name": "LUT on the Front Dial with the Picture Control Button",

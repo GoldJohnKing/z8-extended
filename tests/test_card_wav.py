@@ -71,7 +71,7 @@ class CardWavModuleTests(unittest.TestCase):
         self.assertIn('card_wav_cburst_notify', manifest['exports'])
         self.assertEqual(manifest['absent']['card_wav_cburst_notify'], 0)
 
-    def test_build_plan_default_off_and_opt_in_with_nfp_spaf(self):
+    def test_build_plan_default_off_and_opt_in_with_nfp(self):
         for prof in ('core', 'full'):
             plain = build_plan(profile=prof)
             self.assertNotIn('card-wav', plain['enabled_modules'])
@@ -79,7 +79,7 @@ class CardWavModuleTests(unittest.TestCase):
             self.assertNotIn('c-burst', plain['zone_modules'])
         self.assertIn('card_wav_cburst_notify:', absent_source([], self.manifests))
 
-        enabled = build_plan(profile='full', enable=['card-wav'], with_nfp=True, with_spaf=True)
+        enabled = build_plan(profile='full', enable=['card-wav'], with_nfp=True)
         self.assertIn('card-wav', enabled['enabled_modules'])
         self.assertIn('card-wav', enabled['zone_modules'])
 

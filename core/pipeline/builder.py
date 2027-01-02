@@ -2085,7 +2085,6 @@ SECTIONS {
         'fx_glyph',
         'fx_memset', 'fx_memcpy', 'fx_memmove', 'fx_memcmp',
         'fx_native_display_attach_global', 'fx_native_display_detach',
-        'fx_native_display_global_ready', 'fx_native_current_view',
         'fx_native_display_is_current', 'fx_native_display_is_current_locked',
         'fx_native_display_present', 'fx_native_display_profile',
         'fx_slots_shutdown', 'memcpy', 'memmove', 'memset', 'memcmp',
@@ -2536,8 +2535,7 @@ SECTIONS {
         object_source[o] = src.relative_to(REPO_ROOT).as_posix() if src.is_relative_to(REPO_ROOT) else ''
     depends = {mid: set(m.get('depends', ())) for mid, m in load_registry()['modules'].items()}
     if bad := check_references({o: object_owner[o] for o in all_s1_objs}, selected, depends,
-                               tables=feature_objs[feature_sources.index(feature_tables)],
-                               core_exports=set(req_s0)):
+                               tables=feature_objs[feature_sources.index(feature_tables)]):
         raise ValueError('; '.join(bad))
     link_map = (s1 / 'payload.map').read_text(encoding='utf-8')
     placed = read_link_map(link_map, object_owner)

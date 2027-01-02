@@ -9,7 +9,16 @@
   "include": [
     "include"
   ],
-  "exports": [],
+  "exports": [
+    "z8_focus_distance_overlay_built",
+    "z8_focus_distance_overlay_poll",
+    "z8_focus_distance_overlay_compose"
+  ],
+  "absent": {
+    "z8_focus_distance_overlay_built": 0,
+    "z8_focus_distance_overlay_poll": 0,
+    "z8_focus_distance_overlay_compose": 0
+  },
   "config": {
     "magic": "ZFD1",
     "apply": "fd_apply",
@@ -25,7 +34,8 @@
     ]
   },
   "events": {
-    "tick": "fd_tick",
+    "start": "fd_resume",
+    "resume": "fd_resume",
     "shutdown": "fd_shutdown"
   },
   "menu": {

@@ -27,10 +27,6 @@ mf_confirm_thresh_entry:
     cbnz w10, .Lthresh_taken
     ldr  w17, [x8, #0x10]
     cbnz w17, .Lthresh_next
-    ldr  x16, =mf_confirm_thresh_accept_cnt
-    ldr  x17, [x16]
-    add  x17, x17, #1
-    str  x17, [x16]
 .Lthresh_taken:
     GOTO 0x40E10820
 .Lthresh_stock:

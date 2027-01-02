@@ -82,10 +82,151 @@ static void test_hud_scene_validation_colors_and_portrait(void)
     assert(fx_scene_validate(&scene) == FX_OK);
 }
 
+#include "mf_confirm_abi.h"
+#include "z8_layer0_tap.h"
+
+typedef struct {
+    uint32_t system_ready;
+    uint32_t now_ms;
+    uint32_t mf_mode;
+    uint32_t lens_type;
+    uint32_t dir_raw;
+    uint8_t  in_focus;
+    int32_t  defocus_signed;
+    int32_t  thresh;
+    int16_t  af_q12[4];
+    uint8_t  cam_pose;
+    int      y_plane_ok;
+    Z8Layer0YPlane y_plane;
+    int      y_plane_still_valid;
+} mf_runtime_host_env_t;
+
+mf_runtime_host_env_t mf_runtime_host_env;
+
+static void test_hud_transposed_portrait_edges_and_standalone_nr(void)
+{
+    /* Zero screen rejected */
+    mf_hud_input_t in;
+    memset(&in, 0, sizeof(in));
+    mf_guide_snapshot_t snap = { .dir = MF_GUIDE_DIR_IN_FOCUS, .spread_q8 = 0u, .source_mode = 1u, .valid = 1u };
+    mf_meter_state_t meter;
+    memset(&meter, 0, sizeof(meter));
+    FxScene scene;
+    FxSceneCommand cmds[8];
+    static uint8_t buf[65536];
+    uint16_t rect[4];
+    uint32_t bytes = 0u;
+    assert(mf_hud_build_scene(&in, &snap, &meter, &scene, cmds, 8u, buf, sizeof(buf)) == 0);
+    assert(mf_hud_compose_guide_sprite(&in, &snap, buf, sizeof(buf), rect, &bytes) == 0);
+
+    /* Transposed EVF portrait 960x1280: must classify as EVF (sharp_w == 184) and project AF box */
+    uint16_t bx = 0u, by = 0u, bw = 0u, bh = 0u;
+    mf_hud_project_af_box(1024, 2048, 400, 400, 960u, 1280u, 1u, &bx, &by, &bw, &bh);
+    assert(bx + bw <= 960u && by + bh <= 1280u);
+    assert(by + bh / 2u >= 940u && by + bh / 2u <= 980u);
+
+    in.screen_w = 960u;
+    in.screen_h = 1280u;
+    in.is_evf = 0u; /* Must still detect EVF via vh >= 1200 */
+    in.box_x = bx; in.box_y = by; in.box_w = bw; in.box_h = bh;
+    in.guide_on = 1u; in.sharp_on = 1u;
+    mf_hud_layout_t lay;
+    mf_hud_compute_layout(&in, &lay);
+    assert(lay.sharp_w == 184u);
+    assert(lay.guide_flipped == 0u);
+    assert(lay.guide_y + lay.guide_h == by - 8u);
+
+    /* Standalone N/R badge (sharp_on=0, nr_always=1) produces sprite and repels overlapping Focus Guide */
+    in.screen_w = 720u; in.screen_h = 480u; in.is_evf = 0u;
+    in.sharp_on = 0u; in.nr_always = 1u; in.ring_dir = 1u;
+    in.box_x = 340u; in.box_y = 40u; in.box_w = 40u; in.box_h = 40u;
+    mf_hud_compute_layout(&in, &lay);
+    assert(lay.sharp_total_w > 0u && lay.guide_flipped == 1u);
+    assert(mf_hud_compose_sharp_sprite(&in, &meter, buf, sizeof(buf), rect, &bytes) == 1);
+    assert(rect[0] + rect[2] <= 720u && rect[1] + rect[3] <= 480u && bytes > sizeof(FxSceneImage));
+}
+
+static void test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale(void)
+{
+    static uint8_t ybuf[256 * 256];
+    for (uint32_t y = 0u; y < 256u; ++y) {
+        for (uint32_t x = 0u; x < 256u; ++x) {
+            ybuf[y * 256u + x] = (uint8_t)(((x ^ y) & 1u) ? 220u : 20u);
+        }
+    }
+    memset(&mf_runtime_host_env, 0, sizeof(mf_runtime_host_env));
+    mf_runtime_host_env.system_ready = 1u;
+    mf_runtime_host_env.now_ms = 1000u;
+    mf_runtime_host_env.mf_mode = 0u;
+    mf_runtime_host_env.lens_type = 0u;
+    mf_runtime_host_env.dir_raw = Z8_MF_RAW_POS;
+    mf_runtime_host_env.defocus_signed = 400;
+    mf_runtime_host_env.thresh = 100;
+    mf_runtime_host_env.af_q12[0] = 2048; mf_runtime_host_env.af_q12[1] = 2048;
+    mf_runtime_host_env.af_q12[2] = 400;  mf_runtime_host_env.af_q12[3] = 400;
+    mf_runtime_host_env.y_plane_ok = 1;
+    mf_runtime_host_env.y_plane.seq = 5u;
+    mf_runtime_host_env.y_plane.y_va = (uint64_t)(uintptr_t)ybuf;
+    mf_runtime_host_env.y_plane.width = 256u;
+    mf_runtime_host_env.y_plane.height = 256u;
+    mf_runtime_host_env.y_plane.y_stride = 256u;
+    mf_runtime_host_env.y_plane_still_valid = 1;
+
+    uint8_t cfg[5] = { 1u, 1u, 1u, 0u, 0u };
+    mf_confirm_apply(cfg);
+
+    uint32_t sharp_st = 0u;
+    uint32_t guide_st = z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st);
+    assert(guide_st != 0u && sharp_st != 0u);
+
+    static uint8_t sbuf[65536];
+    uint16_t r[4];
+    uint32_t bytes = 0u;
+    assert(z8_mf_confirm_overlay_compose_guide(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    assert(r[0] + r[2] <= 960u && r[1] + r[3] <= 1280u);
+    assert(z8_mf_confirm_overlay_compose_sharp(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    assert(r[2] >= 184u && r[0] + r[2] <= 960u);
+
+    /* Torn Pool 0 read (still_valid=0) must NOT corrupt peak/smooth */
+    mf_runtime_host_env.now_ms = 1100u;
+    mf_runtime_host_env.y_plane_still_valid = 0;
+    uint32_t sharp_before = sharp_st;
+    (void)z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st);
+    assert(sharp_st == sharp_before);
+
+    /* Pool 0 silence > 300 ms resets mf_meter.valid so sharpness bar clears */
+    mf_runtime_host_env.y_plane_ok = 0;
+    mf_runtime_host_env.now_ms = 1450u;
+    (void)z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st);
+    assert(sharp_st == 0u);
+
+    /* Shutdown -> 0, resume -> restores active */
+    extern void mf_confirm_shutdown(void);
+    extern void mf_confirm_resume(void);
+    mf_confirm_shutdown();
+    mf_runtime_host_env.now_ms = 1500u;
+    assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) == 0u && sharp_st == 0u);
+    mf_confirm_resume();
+    mf_runtime_host_env.y_plane_ok = 1;
+    mf_runtime_host_env.y_plane_still_valid = 1;
+    mf_runtime_host_env.now_ms = 1550u;
+    assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) != 0u && sharp_st != 0u);
+
+    /* Safe Bypass (system_ready=0) immediately returns 0 */
+    mf_runtime_host_env.system_ready = 0u;
+    mf_runtime_host_env.now_ms = 1600u;
+    assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) == 0u && sharp_st == 0u);
+
+    uint8_t off[5] = { 0u, 0u, 0u, 0u, 0u };
+    mf_confirm_apply(off);
+}
+
 int main(void)
 {
     test_hud_top_edge_flip_and_clearance();
     test_hud_scene_validation_colors_and_portrait();
+    test_hud_transposed_portrait_edges_and_standalone_nr();
+    test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale();
     printf("PASS: test_mf_hud_host\n");
     return 0;
 }

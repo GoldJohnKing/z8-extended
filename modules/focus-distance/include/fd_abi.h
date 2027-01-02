@@ -18,23 +18,35 @@
 #define Z8_DIST_SCALE_CTRL_STRIDE     0x50u
 #define Z8_DIST_SCALE_OFF_ACTIVE      0x01u /* uint8_t: 1 = active */
 #define Z8_DIST_SCALE_OFF_OBJ_PTR     0x40u /* void *: live GUI object ptr */
-#define Z8_DIST_SCALE_OBJ_OFF_VIS     0x28u /* uint8_t: GUI object visible */
+#define Z8_DIST_SCALE_OBJ_OFF_VIS     0x28u /* uint32_t: non-zero when visible */
 
-/* Control indices within Widget Group 65 */
+/* Disassembly-verified Group 65 control index ranges:
+ * j = 4..7  : Focus Distance Bar (LCD L/P, EVF photo L/P, EVF video L/P)
+ * j = 14..17: Power Zoom Bar (must be excluded) */
 #define Z8_DIST_BAR_IDX_BEGIN         4u
-#define Z8_DIST_BAR_IDX_END           8u    /* j = 4..7: Focus Distance Bar */
+#define Z8_DIST_BAR_IDX_END           7u
 #define Z8_PZOOM_BAR_IDX_BEGIN        14u
-#define Z8_PZOOM_BAR_IDX_END          18u   /* j = 14..17: Power Zoom Bar (must exclude) */
+#define Z8_PZOOM_BAR_IDX_END          17u
 
-/* Video mode flag (0 = photo, != 0 = movie) & camera orientation pose */
-#define Z8_DRAM_FD_MOVIE_MODE_VA      UINT64_C(0x0A03D7C94C)
+/* Camera pose & movie mode DRAM flags */
 #define Z8_DRAM_FD_POSE_VA            UINT64_C(0x0A03BC8004)
+#define Z8_DRAM_FD_MOVIE_MODE_VA      UINT64_C(0x0A03D7C94C) /* uint32_t: 0=photo, !=0=movie */
 
-/* ZFD1 config byte indices (0 = stock) */
+/* ZFD1 persistent config byte indices (0 = stock) */
 enum {
-    FD_CFG_MASTER = 0u,
-    FD_CFG_UNIT   = 1u, /* 0 = Meters, 1 = Feet (reserved) */
-    FD_CFG_COUNT  = 2u
+    FD_CFG_MASTER    = 0u,
+    FD_CFG_UNIT_MODE = 1u,
+    FD_CFG_COUNT     = 2u
 };
+
+void     fd_apply(const uint8_t *values);
+void     fd_resume(void);
+void     fd_shutdown(void);
+
+/* Shared LiveView overlay exports consumed by core/runtime/media/overlay.inc */
+uint32_t z8_focus_distance_overlay_built(void);
+uint32_t z8_focus_distance_overlay_poll(uint32_t vw, uint32_t vh);
+int      z8_focus_distance_overlay_compose(uint32_t vw, uint32_t vh, uint8_t *buf, uint32_t cap,
+                                           uint16_t out_rect[4], uint32_t *out_bytes);
 
 #endif /* Z8_FD_ABI_H */

@@ -6147,19 +6147,23 @@ int z8_layer0_latest_y_plane(Z8Layer0YPlane *out)
     if (__atomic_load_n(&sl->seq, __ATOMIC_ACQUIRE) != s1) {
         return 0;
     }
+    if (fw < 64U || fh < 64U || fw > 4096U || fh > 4096U || ys < fw || ys > 8192U) {
+        return 0;
+    }
+    uint64_t span = (uint64_t)fh * (uint64_t)ys;
 #ifndef V71R7_HOST_TEST
-    if (!((y_va >= RAM_START && y_va < RAM_END) ||
-          (y_va >= UINT64_C(0x840000000) && y_va < UINT64_C(0x8fff47400)))) {
+    int in_ram = (y_va >= RAM_START && y_va < RAM_END && span <= (RAM_END - y_va));
+    int in_ext = (y_va >= UINT64_C(0x840000000) && y_va < UINT64_C(0x8fff47400) &&
+                  span <= (UINT64_C(0x8fff47400) - y_va));
+    if (!in_ram && !in_ext) {
         return 0;
     }
 #else
+    (void)span;
     if (!y_va) {
         return 0;
     }
 #endif
-    if (fw < 64U || fh < 64U || fw > 4096U || fh > 4096U || ys < fw) {
-        return 0;
-    }
     out->seq = s1;
     out->y_va = y_va;
     out->width = fw;

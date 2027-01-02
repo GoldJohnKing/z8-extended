@@ -1124,13 +1124,20 @@ echo "Host ASan+UBSan: modules/card-wav adapter, burst types A-E, Live Photo hoo
   -o "$TMPDIR_TESTS/test_card_wav_host"
 "$TMPDIR_TESTS/test_card_wav_host"
 
-echo "Host ASan+UBSan: modules/mf-confirm gate, Route B/A signal, meter and HUD (test_mf_*_host.c)"
-"$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 \
+echo "Host ASan+UBSan+TSan: modules/mf-confirm gate, Route B/A signal, meter, HUD and runtime (test_mf_*_host.c)"
+"$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 -pthread \
   -I"$ROOT/core/include" -I"$ROOT/modules/mf-confirm/include" \
   "$ROOT/tests/test_mf_confirm_gate_host.c" \
   "$ROOT/modules/mf-confirm/src/mf_confirm_gate.c" \
   -o "$TMPDIR_TESTS/test_mf_confirm_gate_host"
 "$TMPDIR_TESTS/test_mf_confirm_gate_host"
+
+"$CC" "${TSAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 -pthread \
+  -I"$ROOT/core/include" -I"$ROOT/modules/mf-confirm/include" \
+  "$ROOT/tests/test_mf_confirm_gate_host.c" \
+  "$ROOT/modules/mf-confirm/src/mf_confirm_gate.c" \
+  -o "$TMPDIR_TESTS/test_mf_confirm_gate_host_tsan"
+"$TMPDIR_TESTS/test_mf_confirm_gate_host_tsan"
 
 "$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 \
   -I"$ROOT/modules/mf-confirm/include" \
@@ -1147,19 +1154,37 @@ echo "Host ASan+UBSan: modules/mf-confirm gate, Route B/A signal, meter and HUD 
 "$TMPDIR_TESTS/test_mf_meter_host"
 
 "$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 \
-  -I"$ROOT/modules/mf-confirm/include" -I"$ROOT/core/display/include" \
+  -I"$ROOT/core/include" -I"$ROOT/modules/mf-confirm/include" -I"$ROOT/core/display/include" \
   "$ROOT/tests/test_mf_hud_host.c" \
+  "$ROOT/modules/mf-confirm/src/mf_confirm_gate.c" \
+  "$ROOT/modules/mf-confirm/src/mf_signal.c" \
+  "$ROOT/modules/mf-confirm/src/mf_meter.c" \
   "$ROOT/modules/mf-confirm/src/mf_hud.c" \
+  "$ROOT/modules/mf-confirm/src/mf_runtime.c" \
   "$ROOT/core/display/scene.c" "$ROOT/core/display/memory.c" "$ROOT/core/display/fx_glyph_export.c" \
   -o "$TMPDIR_TESTS/test_mf_hud_host"
 "$TMPDIR_TESTS/test_mf_hud_host"
 
-echo "Host ASan+UBSan: modules/focus-distance Q8 formatter, anchor and HUD (test_focus_distance_host.c)"
+echo "Host ASan+UBSan+TSan: core Layer 0 Y-plane tap accessor (test_layer0_tap_host.c)"
+"$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 -pthread \
+  -I"$ROOT/core/include" -I"$ROOT/core/layer0" \
+  "$ROOT/tests/test_layer0_tap_host.c" \
+  -o "$TMPDIR_TESTS/test_layer0_tap_host"
+"$TMPDIR_TESTS/test_layer0_tap_host"
+
+"$CC" "${TSAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 -pthread \
+  -I"$ROOT/core/include" -I"$ROOT/core/layer0" \
+  "$ROOT/tests/test_layer0_tap_host.c" \
+  -o "$TMPDIR_TESTS/test_layer0_tap_host_tsan"
+"$TMPDIR_TESTS/test_layer0_tap_host_tsan"
+
+echo "Host ASan+UBSan: modules/focus-distance Q8 formatter, anchor, HUD and runtime (test_focus_distance_host.c)"
 "$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 \
   -I"$ROOT/modules/focus-distance/include" -I"$ROOT/core/display/include" \
   "$ROOT/tests/test_focus_distance_host.c" \
   "$ROOT/modules/focus-distance/src/fd_format.c" \
   "$ROOT/modules/focus-distance/src/fd_hud.c" \
+  "$ROOT/modules/focus-distance/src/fd_runtime.c" \
   "$ROOT/core/display/scene.c" "$ROOT/core/display/memory.c" "$ROOT/core/display/fx_glyph_export.c" \
   -o "$TMPDIR_TESTS/test_focus_distance_host"
 "$TMPDIR_TESTS/test_focus_distance_host"

@@ -13,10 +13,18 @@
     "include"
   ],
   "exports": [
-    "z8_mf_confirm_get_state"
+    "z8_mf_confirm_get_state",
+    "z8_mf_confirm_overlay_built",
+    "z8_mf_confirm_overlay_poll",
+    "z8_mf_confirm_overlay_compose_guide",
+    "z8_mf_confirm_overlay_compose_sharp"
   ],
   "absent": {
-    "z8_mf_confirm_get_state": 0
+    "z8_mf_confirm_get_state": 0,
+    "z8_mf_confirm_overlay_built": 0,
+    "z8_mf_confirm_overlay_poll": 0,
+    "z8_mf_confirm_overlay_compose_guide": 0,
+    "z8_mf_confirm_overlay_compose_sharp": 0
   },
   "config": {
     "magic": "ZMF1",
@@ -45,7 +53,8 @@
     ]
   },
   "events": {
-    "tick": "mf_confirm_tick",
+    "start": "mf_confirm_resume",
+    "resume": "mf_confirm_resume",
     "shutdown": "mf_confirm_shutdown"
   },
   "menu": {
@@ -122,8 +131,18 @@
           "ja": "3矢印の回転ヒントをNikon (N)と\n反転 (R)で切り替えます。\n純正PDAF符号は変更しません。"
         },
         "choices": [
-          "Nikon (N)",
-          "Reversed (R)"
+          {
+            "en": "Nikon (N)",
+            "sc": "尼康方向 (N)",
+            "tc": "尼康方向 (N)",
+            "ja": "ニコン方向 (N)"
+          },
+          {
+            "en": "Reversed (R)",
+            "sc": "反向 (R)",
+            "tc": "反向 (R)",
+            "ja": "反転 (R)"
+          }
         ]
       },
       {
@@ -141,8 +160,18 @@
           "ja": "自動：反転かつバー有効時に表示。\n常時：MF補助HUDの表示中に\nNまたはRを常に表示します。"
         },
         "choices": [
-          "Auto",
-          "Always"
+          {
+            "en": "Auto",
+            "sc": "自动",
+            "tc": "自動",
+            "ja": "自動"
+          },
+          {
+            "en": "Always",
+            "sc": "常驻",
+            "tc": "常駐",
+            "ja": "常時"
+          }
         ]
       }
     ]

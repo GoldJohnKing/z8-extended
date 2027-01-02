@@ -15,322 +15,63 @@
     "description": "Standalone Pure-EL1 runtime base: display binding, pb-fix37, dual-card router, Setup Menu Row 0 (Page 0x5D5), Layer 0 preview engine, CJK font overlay, and standalone .bin packager",
     "required": true,
     "banks": [
-      {
-        "name": "core2_hd",
-        "lo": "0x4018E000",
-        "hi": "0x40195000",
-        "retired": true
-      },
-      {
-        "name": "live_shutter",
-        "lo": "0x4019F020",
-        "hi": "0x4019FF40",
-        "retired": true
-      },
-      {
-        "name": "ai_core",
-        "lo": "0x401A3000",
-        "hi": "0x401B0000",
-        "retired": true
-      },
-      {
-        "name": "auto_hd_aux",
-        "lo": "0x401E1000",
-        "hi": "0x401E2000",
-        "retired": true
-      },
-      {
-        "name": "live_primary",
-        "lo": "0x401E2000",
-        "hi": "0x401FCD00",
-        "retired": true
-      },
-      {
-        "name": "live_plan",
-        "lo": "0x401FD000",
-        "hi": "0x401FD218",
-        "retired": true
-      },
-      {
-        "name": "live_extra",
-        "lo": "0x401FD218",
-        "hi": "0x401FE000",
-        "retired": true
-      },
-      {
-        "name": "bird_af",
-        "lo": "0x4093E000",
-        "hi": "0x40948000",
-        "retired": true
-      },
-      {
-        "name": "face_ux",
-        "lo": "0x40958000",
-        "hi": "0x40960000",
-        "retired": true
-      },
-      {
-        "name": "core2_hd_aux",
-        "lo": "0x40965000",
-        "hi": "0x40966000",
-        "retired": true
-      },
-      {
-        "name": "ai_ext",
-        "lo": "0x40976000",
-        "hi": "0x4097F000",
-        "retired": true
-      },
-      {
-        "name": "filmsim_rx",
-        "lo": "0x409B0000",
-        "hi": "0x409D8000",
-        "retired": true
-      },
-      {
-        "name": "face_vault",
-        "lo": "0x40A14000",
-        "hi": "0x40A20000",
-        "retired": true
-      },
-      {
-        "name": "af_aux",
-        "lo": "0x40A24000",
-        "hi": "0x40A2F000",
-        "retired": true
-      },
-      {
-        "name": "af_r113",
-        "lo": "0x40A32000",
-        "hi": "0x40A40000",
-        "retired": true
-      },
-      {
-        "name": "birdnp_v2",
-        "lo": "0x40A42000",
-        "hi": "0x40A50000",
-        "retired": true
-      },
-      {
-        "name": "core2_hd_ext",
-        "lo": "0x40AF3000",
-        "hi": "0x40AF4000",
-        "retired": true
-      },
-      {
-        "name": "face_ux_grid",
-        "lo": "0x40AFA000",
-        "hi": "0x40B00000",
-        "retired": true
-      },
-      {
-        "name": "face_reid_p0",
-        "lo": "0x40B01000",
-        "hi": "0x40B08000",
-        "retired": true
-      },
-      {
-        "name": "auto_hd_dec",
-        "lo": "0x40B19000",
-        "hi": "0x40B1B000",
-        "retired": true
-      },
-      {
-        "name": "face_ux_font",
-        "lo": "0x40B1B000",
-        "hi": "0x40B20000",
-        "retired": true
-      },
-      {
-        "name": "face_ux_p0",
-        "lo": "0x40B49000",
-        "hi": "0x40B50000",
-        "retired": true
-      },
-      {
-        "name": "r463_ext",
-        "lo": "0x40B5F000",
-        "hi": "0x40B62000",
-        "retired": true
-      },
-      {
-        "name": "fp_f2_menu",
-        "lo": "0x40B6B000",
-        "hi": "0x40B70000",
-        "retired": true
-      },
-      {
-        "name": "menu_aux",
-        "lo": "0x40A78000",
-        "hi": "0x40A80000"
-      },
-      {
-        "name": "lut_menu",
-        "lo": "0x40981000",
-        "hi": "0x40990000",
-        "retired": true
-      },
-      {
-        "name": "lut_core",
-        "lo": "0x409DB000",
-        "hi": "0x409EC000",
-        "retired": true
-      },
-      {
-        "name": "pb_fix37",
-        "lo": "0x40196000",
-        "hi": "0x4019F020"
-      },
-      {
-        "name": "z8_disp_lib",
-        "lo": "0x401A0000",
-        "hi": "0x401A3000"
-      },
-      {
-        "name": "ext_menu",
-        "lo": "0x401B0000",
-        "hi": "0x401E1000",
-        "retired": true
-      },
-      {
-        "name": "cardslot_paths",
-        "lo": "0x40A2F000",
-        "hi": "0x40A30000"
-      },
-      {
-        "name": "cardslot",
-        "lo": "0x401FE300",
-        "hi": "0x401FEB00"
-      },
-      {
-        "name": "boot_zone",
-        "lo": "0x401FEB00",
-        "hi": "0x401FEF00",
-        "purpose": "Start-up support for feature_zone"
-      },
-      {
-        "name": "font_zh",
-        "lo": "0x401FEF00",
-        "hi": "0x401FFF80"
-      },
-      {
-        "name": "cjk_ext_1",
-        "lo": "0x408C6000",
-        "hi": "0x4093E000"
-      },
-      {
-        "name": "cjk_ext_2",
-        "lo": "0x40B8A000",
-        "hi": "0x40BFB000"
-      },
-      {
-        "name": "reserve_font_a",
-        "lo": "0x4094B000",
-        "hi": "0x40951000"
-      },
-      {
-        "name": "reserve_font_b",
-        "lo": "0x40BFB000",
-        "hi": "0x40C00000"
-      },
-      {
-        "name": "reserve_lang_a",
-        "lo": "0x40ACFB00",
-        "hi": "0x40AD2E00"
-      },
-      {
-        "name": "reserve_lang_b",
-        "lo": "0x40AD9400",
-        "hi": "0x40ADD000"
-      },
-      {
-        "name": "reserve_lang_c",
-        "lo": "0x40AEF900",
-        "hi": "0x40AF2C00"
-      },
-      {
-        "name": "reserve_slot_a",
-        "lo": "0x40B55000",
-        "hi": "0x40B58000"
-      },
-      {
-        "name": "reserve_slot_b",
-        "lo": "0x40B5B000",
-        "hi": "0x40B5C000"
-      },
-      {
-        "name": "reserve_slot_c",
-        "lo": "0x40B5E000",
-        "hi": "0x40B5F000"
-      },
-      {
-        "name": "reserve_slot_d",
-        "lo": "0x40B63000",
-        "hi": "0x40B64000"
-      },
-      {
-        "name": "early_rx_1",
-        "lo": "0x4019FF40",
-        "hi": "0x401A0000"
-      },
-      {
-        "name": "early_rx_2",
-        "lo": "0x401FCD00",
-        "hi": "0x401FD000"
-      },
-      {
-        "name": "early_rx_3",
-        "lo": "0x401FE264",
-        "hi": "0x401FE2A8"
-      },
-      {
-        "name": "early_rx_4",
-        "lo": "0x40B50000",
-        "hi": "0x40B55000"
-      },
-      {
-        "name": "early_rx_5",
-        "lo": "0x40B58000",
-        "hi": "0x40B5B000"
-      },
-      {
-        "name": "early_rx_6",
-        "lo": "0x40B5C000",
-        "hi": "0x40B5E000"
-      },
-      {
-        "name": "early_rx_7",
-        "lo": "0x40B62000",
-        "hi": "0x40B63000"
-      },
-      {
-        "name": "early_rx_8",
-        "lo": "0x40B64000",
-        "hi": "0x40B6B000"
-      },
-      {
-        "name": "early_rx_9",
-        "lo": "0x40B70000",
-        "hi": "0x40B7D770"
-      },
-      {
-        "name": "feature_zone_trial",
-        "lo": "0x412C2000",
-        "hi": "0x412D0000",
-        "purpose": "Second start address for tests of automatic placement"
-      },
-      {
-        "name": "feature_tail_reserved",
-        "lo": "0x412D0000",
-        "hi": "0x41360000",
-        "purpose": "Not available to modules"
-      },
-      {
-        "name": "feature_zone",
-        "lo": "0x41360000",
-        "hi": "0x41600000",
-        "purpose": "Linked code, read-only data and private state of selected modules"
-      }
+      {"name": "core2_hd", "lo": "0x4018E000", "hi": "0x40195000", "retired": true},
+      {"name": "live_shutter", "lo": "0x4019F020", "hi": "0x4019FF40", "retired": true},
+      {"name": "ai_core", "lo": "0x401A3000", "hi": "0x401B0000", "retired": true},
+      {"name": "auto_hd_aux", "lo": "0x401E1000", "hi": "0x401E2000", "retired": true},
+      {"name": "live_primary", "lo": "0x401E2000", "hi": "0x401FCD00", "retired": true},
+      {"name": "live_plan", "lo": "0x401FD000", "hi": "0x401FD218", "retired": true},
+      {"name": "live_extra", "lo": "0x401FD218", "hi": "0x401FE000", "retired": true},
+      {"name": "bird_af", "lo": "0x4093E000", "hi": "0x40948000", "retired": true},
+      {"name": "face_ux", "lo": "0x40958000", "hi": "0x40960000", "retired": true},
+      {"name": "core2_hd_aux", "lo": "0x40965000", "hi": "0x40966000", "retired": true},
+      {"name": "ai_ext", "lo": "0x40976000", "hi": "0x4097F000", "retired": true},
+      {"name": "filmsim_rx", "lo": "0x409B0000", "hi": "0x409D8000", "retired": true},
+      {"name": "face_vault", "lo": "0x40A14000", "hi": "0x40A20000", "retired": true},
+      {"name": "af_aux", "lo": "0x40A24000", "hi": "0x40A2F000", "retired": true},
+      {"name": "af_r113", "lo": "0x40A32000", "hi": "0x40A40000", "retired": true},
+      {"name": "birdnp_v2", "lo": "0x40A42000", "hi": "0x40A50000", "retired": true},
+      {"name": "core2_hd_ext", "lo": "0x40AF3000", "hi": "0x40AF4000", "retired": true},
+      {"name": "face_ux_grid", "lo": "0x40AFA000", "hi": "0x40B00000", "retired": true},
+      {"name": "face_reid_p0", "lo": "0x40B01000", "hi": "0x40B08000", "retired": true},
+      {"name": "auto_hd_dec", "lo": "0x40B19000", "hi": "0x40B1B000", "retired": true},
+      {"name": "face_ux_font", "lo": "0x40B1B000", "hi": "0x40B20000", "retired": true},
+      {"name": "face_ux_p0", "lo": "0x40B49000", "hi": "0x40B50000", "retired": true},
+      {"name": "r463_ext", "lo": "0x40B5F000", "hi": "0x40B62000", "retired": true},
+      {"name": "fp_f2_menu", "lo": "0x40B6B000", "hi": "0x40B70000", "retired": true},
+      { "name": "menu_aux", "lo": "0x40A78000", "hi": "0x40A80000" },
+      { "name": "lut_menu", "lo": "0x40981000", "hi": "0x40990000", "retired": true },
+      { "name": "lut_core", "lo": "0x409DB000", "hi": "0x409EC000", "retired": true },
+      { "name": "pb_fix37",    "lo": "0x40196000", "hi": "0x4019F020" },
+      { "name": "z8_disp_lib", "lo": "0x401A0000", "hi": "0x401A3000" },
+      { "name": "ext_menu",    "lo": "0x401B0000", "hi": "0x401E1000", "retired": true },
+      { "name": "cardslot_paths", "lo": "0x40A2F000", "hi": "0x40A30000" },
+      { "name": "cardslot",    "lo": "0x401FE300", "hi": "0x401FEB00" },
+      { "name": "boot_zone",   "lo": "0x401FEB00", "hi": "0x401FEF00", "purpose": "Start-up support for feature_zone" },
+      { "name": "font_zh",     "lo": "0x401FEF00", "hi": "0x401FFF80" },
+      { "name": "cjk_ext_1",   "lo": "0x408C6000", "hi": "0x4093E000" },
+      { "name": "cjk_ext_2",   "lo": "0x40B8A000", "hi": "0x40BFB000" },
+      { "name": "reserve_font_a", "lo": "0x4094B000", "hi": "0x40951000" },
+      { "name": "reserve_font_b", "lo": "0x40BFB000", "hi": "0x40C00000" },
+      { "name": "reserve_lang_a", "lo": "0x40ACFB00", "hi": "0x40AD2E00" },
+      { "name": "reserve_lang_b", "lo": "0x40AD9400", "hi": "0x40ADD000" },
+      { "name": "reserve_lang_c", "lo": "0x40AEF900", "hi": "0x40AF2C00" },
+      { "name": "reserve_slot_a", "lo": "0x40B55000", "hi": "0x40B58000" },
+      { "name": "reserve_slot_b", "lo": "0x40B5B000", "hi": "0x40B5C000" },
+      { "name": "reserve_slot_c", "lo": "0x40B5E000", "hi": "0x40B5F000" },
+      { "name": "reserve_slot_d", "lo": "0x40B63000", "hi": "0x40B64000" },
+      { "name": "early_rx_1", "lo": "0x4019FF40", "hi": "0x401A0000" },
+      { "name": "early_rx_2", "lo": "0x401FCD00", "hi": "0x401FD000" },
+      { "name": "early_rx_3", "lo": "0x401FE264", "hi": "0x401FE2A8" },
+      { "name": "early_rx_4", "lo": "0x40B50000", "hi": "0x40B55000" },
+      { "name": "early_rx_5", "lo": "0x40B58000", "hi": "0x40B5B000" },
+      { "name": "early_rx_6", "lo": "0x40B5C000", "hi": "0x40B5E000" },
+      { "name": "early_rx_7", "lo": "0x40B62000", "hi": "0x40B63000" },
+      { "name": "early_rx_8", "lo": "0x40B64000", "hi": "0x40B6B000" },
+      { "name": "early_rx_9", "lo": "0x40B70000", "hi": "0x40B7D770" },
+      { "name": "feature_zone_trial", "lo": "0x412C2000", "hi": "0x412D0000", "purpose": "Second start address for tests of automatic placement" },
+      { "name": "feature_tail_reserved", "lo": "0x412D0000", "hi": "0x41360000", "purpose": "Not available to modules" },
+      { "name": "feature_zone", "lo": "0x41360000", "hi": "0x41600000", "purpose": "Linked code, read-only data and private state of selected modules" }
     ]
   },
   "modules": {
@@ -340,9 +81,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "placement": "early+linked",
       "banks": [],
       "summary": "Continuous 12 Mbps HEVC Live Photo capture, Apple iOS/macOS DCIM/100LIVE_ pairing, PAIRQ.BIN/.BAK crash-safe resume, AF-S EV_C0 real-exposure HUD gate, and REC-button playback bridge."
@@ -353,12 +92,8 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "services": [
-        "photo-pipeline"
-      ],
-      "depends": [
-        "core"
-      ],
+      "services": ["photo-pipeline"],
+      "depends": ["core"],
       "placement": "linked",
       "banks": [],
       "summary": "3-style Optical HDF (Standard / Black Mist / White Mist) and 18-level twisted-torus Nikon Zf Film Grain accelerated via CEVA-XM6 Core 0 Slot 41 hardware DSP and AArch64 NEON fallback."
@@ -370,13 +105,8 @@
       "optional": true,
       "default_enabled": true,
       "stub_source": "modules/lut-3d/stub/lut_stub.c",
-      "services": [
-        "lut-engine",
-        "photo-pipeline"
-      ],
-      "depends": [
-        "core"
-      ],
+      "services": ["lut-engine", "photo-pipeline"],
+      "depends": ["core"],
       "placement": "linked",
       "banks": [],
       "summary": "Browser on Photo Shooting Menu Row 47 (Page 0x5D6) and the LUT master, preview and still JPEG settings. Shares the core LUT engine with the optional dial."
@@ -387,9 +117,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "placement": "early+linked",
       "banks": [],
       "summary": "Self-contained 64-slot Custom Picture Control expansion (C-1..C-64) with dual-card persistence and Fn+dial cycling, relocated cleanly above NFP regions."
@@ -400,9 +128,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "placement": "early",
       "banks": [],
       "summary": "Persistent 9:16 portrait video recording with vertical OSD/histogram alignment, MP4 tkhd rotation matrix, and aspect-ratio playback fix."
@@ -413,9 +139,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "placement": "linked",
       "banks": [],
       "summary": "Pipeline A (H.265/H.264/Proxy) & Pipeline B (ProRes 422 HQ / ProRes RAW HQ / N-RAW) S&Q with dual VPS+SPS VUI & NCTG Tag 0x0016 rewrite, Video Menu Row 45 (Page 0x551), g2 Row 94, and g1 Video i-Menu Row 39."
@@ -427,9 +151,7 @@
       "optional": true,
       "default_enabled": false,
       "stub_source": "modules/usb-diag/stub/usb_diag_stub.c",
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "placement": "linked",
       "banks": [],
       "summary": "Optional strictly read-only EL1 USB PTP diagnostic hooks (0x95E0..0x95E3; hard-rejects memory write/card write/MMIO/shell) and cross-platform host probe z8_nf_probe.py. Disabled by default (zero USB ROM hooks); opt in via --enable usb-diag."
@@ -441,12 +163,8 @@
       "optional": true,
       "default_enabled": true,
       "stub_source": "modules/bird-af/stub/bird_af_stub.c",
-      "services": [
-        "af-runtime"
-      ],
-      "depends": [
-        "core"
-      ],
+      "services": ["af-runtime"],
+      "depends": ["core"],
       "placement": "linked",
       "banks": [],
       "summary": "Bird recognition and focus in photo mode: BIRDFIND.BIN finds birds in the whole picture (main path), BIRDEXAM.BIN looks closer (Core 2, Slot 35), one set of rules holds the bird, and its distance is taken from the phase cells layer by layer. Runtime workspaces use lazy RAM heap allocation (zero NFP v0.5.2 pixelshift/log ROM bank overlap); without the files, or with --disable bird-af, birds are left to the stock firmware."
@@ -457,12 +175,8 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "depends": [
-        "core"
-      ],
-      "requires_compat": [
-        "nfp"
-      ],
+      "depends": ["core"],
+      "requires_compat": ["nfp"],
       "banks": [],
       "summary": "Optional C30 at 40 fps and C120 at 140 fps (with 1/160 s slowest shutter floor), switched independently in Z8 Extensions and off by default. The output goes through the RAW pre-capture pipeline of NikonFirmwarePatch v0.5.2, so the module exists only in a build with the NFP adapter (requires_compat); every other build keeps the stock rates."
     },
@@ -472,9 +186,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": false,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "banks": [],
       "summary": "RAW pre-capture in CL and CH at every speed, switched by the d3 setting (0.3 / 0.5 / 1 s, 0.5 s at most at 20 frames per second); with d3 off CL and CH are stock. Photos of a half-press wait in front of the image processing and leave through the stock abort path unless a full press covers them, so the half-press has no time limit. Opt in via --enable burst-precapture."
     },
@@ -484,12 +196,8 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": false,
-      "depends": [
-        "core"
-      ],
-      "requires_compat": [
-        "nfp"
-      ],
+      "depends": ["core"],
+      "requires_compat": ["nfp"],
       "banks": [],
       "summary": "C15, C30, C60 and C120 with RAW: a burst goes on at the speed at which photos leave the buffer when the buffer is full, instead of stopping, and the shutter sound follows the photos from then on. The remaining-shots number of the C modes is exact instead of rounded up to tens. JPEG-only bursts still stop. RAW in the C modes comes from NikonFirmwarePatch v0.5.2, so the module exists only in a build with the NFP adapter (requires_compat). Opt in via --enable c-burst."
     },
@@ -499,9 +207,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "banks": [],
       "summary": "Records movies on both cards through the stock registration of files on two slots (0x40866800) and the movie file functions (0x40728294): RAW proxies on the primary card, the secondary card, both or none, and H.264 / H.265 / ProRes 422 on one or both cards. A FAT32 card stops cleanly before 4 GiB. Both settings are stock by default."
     },
@@ -511,9 +217,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "banks": [],
       "summary": "Menu switch that keeps the chosen image area and movie frame size when a DX lens is attached. While it is off, the nine entries replay the stock instructions."
     },
@@ -523,9 +227,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": false,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "banks": [],
       "summary": "Verification builds only: the stock property lookup 0x4101553C answers property 0x4002D0C with the value of a menu row (1, 2 or 3), so dx-fx can be tested without a DX lens. Off by default and in every profile; opt in via --enable dx-fx-sim."
     },
@@ -535,13 +237,8 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "services": [
-        "af-runtime",
-        "af-people"
-      ],
-      "depends": [
-        "core"
-      ],
+      "services": ["af-runtime", "af-people"],
+      "depends": ["core"],
       "placement": "linked",
       "banks": [],
       "summary": "SubjectPolicy v2 four-style AF optimization, Hook B1 eye-lead + 37x25 depth shrink, CVT1 per-mode CV threshold tuning, Route B NeuPro-S hot-loader, FaceNP v3 (pcs<=16) runtime, and M1_Unified_384 Mode B Core 2 harness."
@@ -552,40 +249,25 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "services": [
-        "af-runtime",
-        "af-people"
-      ],
-      "depends": [
-        "core"
-      ],
+      "services": ["af-runtime", "af-people"],
+      "depends": ["core"],
       "placement": "linked",
       "banks": [],
       "summary": "Dual-model FACENP v3 + A1A P0 Re-ID state machine (sliding window, hysteresis, crossing recovery, P0A0 telemetry), native Photo f2 Custom Controls binding (short-press toggle / long-press 2x4 avatar grid), strict single-face center-box shoot enrollment with fast 1620x1080 zero-playback confirm, Plane 3 sky-blue VIP focus box, 5-point LAND5 alignment, voice/chime cues, and Sample Inspector Wall. Retires and zeroes .enroll_ux (0x40A06000..0x40A10000) to avoid the Legacy Movie Hook scratch alias."
     },
     "mf-confirm": {
-      "name": "Non-CPU MF Focus Confirmation, 3-Arrow Guide and Sharpness Bar",
-      "path": "modules/mf-confirm",
       "license": "GPL-3.0-only",
       "optional": true,
-      "default_enabled": true,
-      "depends": [
-        "core"
-      ],
-      "banks": [],
-      "summary": "Unlocks stock Nikon MF focus confirmation and MF subject detection on non-CPU lenses via four clean-room hooks, adds an independent Route B signed-PDAF 3-arrow Focus Guide and 24x24 Y-luma sharpness bar with N/R direction support, and exports debounced Trap Focus state."
+      "default": true,
+      "depends": ["core"],
+      "description": "Non-CPU MF confirmation unlock, Route B 3-arrow Focus Guide, Y-luma sharpness bar, and Trap Focus state export"
     },
     "focus-distance": {
-      "name": "Electronic Lens Focus Distance Readout (0.01 m / Infinity)",
-      "path": "modules/focus-distance",
       "license": "GPL-3.0-only",
       "optional": true,
-      "default_enabled": true,
-      "depends": [
-        "core"
-      ],
-      "banks": [],
-      "summary": "Overlays exact 0.01 m focus distance or an infinity icon directly above the stock focus distance scale bar on electronic Z and FTZ lenses, with Power Zoom exclusion, portrait rotation support, and immediate timeout cleanup."
+      "default": true,
+      "depends": ["core"],
+      "description": "Electronic Z and FTZ lens exact focus distance (0.01 m / infinity) readout above stock focus bar"
     },
     "lut-dial": {
       "name": "LUT on the Front Dial with the Picture Control Button",
@@ -593,13 +275,8 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "services": [
-        "lut-engine",
-        "photo-pipeline"
-      ],
-      "depends": [
-        "core"
-      ],
+      "services": ["lut-engine", "photo-pipeline"],
+      "depends": ["core"],
       "banks": [],
       "summary": "Select a card LUT with the front dial while holding a Picture Control button or from the photo i-menu. Preserves Creative Picture Control adjustments and respects the master switch when the LUT settings are present."
     },
@@ -609,9 +286,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": false,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "banks": [],
       "summary": "Import FWEXT on the camera and select card or internal storage for the next boot. Reclaim storage and erase the internal face gallery from card mode."
     },
@@ -621,9 +296,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": false,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "banks": [],
       "summary": "Assign 24 landscape shooting i-menu tiles in Custom Settings f1 and g1."
     },
@@ -633,9 +306,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": false,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "banks": [],
       "summary": "Store only rows 3 and 4 on internal NAND. Experimental raw layout for C3.11. Requires independent device validation."
     },
@@ -645,9 +316,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": false,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "banks": [],
       "summary": "Records the motion sensor at 200 Hz during movie recording, with exposure, rolling shutter readout and the position of the stabilized image sensor, and adds the data to the finished MOV or MP4 file for Gyroflow. N-RAW clips get a .gcsv file. The data is added in the background after the recording. Off by default in Z8 Extensions."
     },
@@ -657,9 +326,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": true,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "banks": [],
       "summary": "Send a JPEG or HEIF to a Mac from still playback. Requires a separate FWEXT/AIRDROP.BIN on the card. Off by default in Z8 Extensions."
     },
@@ -669,13 +336,8 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": false,
-      "services": [
-        "af-runtime",
-        "af-people"
-      ],
-      "depends": [
-        "core"
-      ],
+      "services": ["af-runtime", "af-people"],
+      "depends": ["core"],
       "banks": [],
       "summary": "Optional head anchor for a tracked person turning away. Requires the eight-register BC2U v7 FACE_C2.BIN and yields to native eye, face and head detection."
     },
@@ -685,9 +347,7 @@
       "license": "GPL-3.0-only",
       "optional": true,
       "default_enabled": false,
-      "depends": [
-        "core"
-      ],
+      "depends": ["core"],
       "banks": [],
       "summary": "Loads custom 48 kHz stereo 16-bit PCM WAV shutter sounds from CUSTOM_SOUND/*.WAV on the card via Setup -> Camera sounds -> Type -> Load WAV from card. Includes continuous-burst fixes for shutter sound types A-E (sequence teardown tail release at 0x40F9D06C), Live Photo custom WAV playback (capped at 1.365 s), and relocated picker string IDs (0x0FAE..0x0FC2) compatible with NFP and SPAF. Placed inside the fixed-size feature zone with no ROM growth. Off by default; opt in via --enable card-wav."
     }
@@ -712,66 +372,18 @@
       "optional": true,
       "default_enabled": false,
       "relocated_banks": [
-        {
-          "name": "nfp_q3_stash",
-          "lo": "0x40952000",
-          "hi": "0x40953000"
-        },
-        {
-          "name": "nfp_heif_base",
-          "lo": "0x40955000",
-          "hi": "0x40957000"
-        },
-        {
-          "name": "nfp_framing_fixes",
-          "lo": "0x40968000",
-          "hi": "0x40969000"
-        },
-        {
-          "name": "nfp_area_geom_menu",
-          "lo": "0x40969000",
-          "hi": "0x4096F000"
-        },
-        {
-          "name": "nfp_area_rawfx",
-          "lo": "0x40971000",
-          "hi": "0x40974000"
-        },
-        {
-          "name": "nfp_area_marks",
-          "lo": "0x409D9000",
-          "hi": "0x409DA000"
-        },
-        {
-          "name": "nfp_heif_retouch",
-          "lo": "0x409FC000",
-          "hi": "0x409FE000"
-        },
-        {
-          "name": "nfp_area_overlay",
-          "lo": "0x40A11000",
-          "hi": "0x40A12000"
-        },
-        {
-          "name": "nfp_area_p2_hlg",
-          "lo": "0x40AF4000",
-          "hi": "0x40AFA000"
-        },
-        {
-          "name": "nfp_area_retouch",
-          "lo": "0x40B0B000",
-          "hi": "0x40B0E000"
-        },
-        {
-          "name": "nfp_area_af_tables",
-          "lo": "0x40B11000",
-          "hi": "0x40B19000"
-        },
-        {
-          "name": "nfp_area_icons",
-          "lo": "0x40B45000",
-          "hi": "0x40B48000"
-        }
+        { "name": "nfp_q3_stash",       "lo": "0x40952000", "hi": "0x40953000" },
+        { "name": "nfp_heif_base",      "lo": "0x40955000", "hi": "0x40957000" },
+        { "name": "nfp_framing_fixes",  "lo": "0x40968000", "hi": "0x40969000" },
+        { "name": "nfp_area_geom_menu", "lo": "0x40969000", "hi": "0x4096F000" },
+        { "name": "nfp_area_rawfx",     "lo": "0x40971000", "hi": "0x40974000" },
+        { "name": "nfp_area_marks",     "lo": "0x409D9000", "hi": "0x409DA000" },
+        { "name": "nfp_heif_retouch",   "lo": "0x409FC000", "hi": "0x409FE000" },
+        { "name": "nfp_area_overlay",   "lo": "0x40A11000", "hi": "0x40A12000" },
+        { "name": "nfp_area_p2_hlg",    "lo": "0x40AF4000", "hi": "0x40AFA000" },
+        { "name": "nfp_area_retouch",   "lo": "0x40B0B000", "hi": "0x40B0E000" },
+        { "name": "nfp_area_af_tables", "lo": "0x40B11000", "hi": "0x40B19000" },
+        { "name": "nfp_area_icons",     "lo": "0x40B45000", "hi": "0x40B48000" }
       ],
       "summary": "External compatibility adapter (NOT a fork) that reads an unmodified local checkout of upstream XinmiaoZhao/NikonFirmwarePatch v0.5.2, relocates all 16 conflicting code/data units + 4 new RW-alias RAM pages strictly below 0x40B50000 (omitting shadowed About NFP), coordinates superset & chained hooks (0x404CC4C8, 0x404D3128, 0x40EA3638, 0x407138D0, 0x40CF4620, 0x41184D8C), and composes cleanly onto z8-extended."
     },
@@ -790,11 +402,7 @@
       "optional": true,
       "default_enabled": false,
       "relocated_banks": [
-        {
-          "name": "spaf_core",
-          "lo": "0x40948000",
-          "hi": "0x4094B000"
-        }
+        { "name": "spaf_core", "lo": "0x40948000", "hi": "0x4094B000" }
       ],
       "summary": "External compatibility adapter (NOT a fork) that reads an unmodified local checkout of South-Bridge/z8-single-point-subject-detection v36-lite, relocates its 1,552-byte menu/UI core and 7,600-byte arena into the alias-audited spaf_core bank (0x40948000..0x4094B000, strictly disjoint from hil_lab/bird_af/NFP), dynamically chains the selected menu text handler and NFP Q3 hook, gates the SPAF menu/producer/dual-box entries on safe bypass, and applies cleanly on a completed build."
     },
@@ -807,16 +415,8 @@
       "optional": true,
       "default_enabled": false,
       "relocated_banks": [
-        {
-          "name": "wav_tables",
-          "lo": "0x44F64960",
-          "hi": "0x44F657AC"
-        },
-        {
-          "name": "wav_adapter",
-          "lo": "0x44F6C000",
-          "hi": "0x44F72000"
-        }
+        { "name": "wav_tables", "lo": "0x44F64960", "hi": "0x44F657AC" },
+        { "name": "wav_adapter", "lo": "0x44F6C000", "hi": "0x44F72000" }
       ],
       "summary": "Optional CUSTOM_SOUND WAV shutter sounds from a staged copy of PIPA12344/z8-card-wav. Checks source provenance, reserves up to six executable pages and preserves native audio and menu handling during card probes and safe mode."
     }
@@ -828,57 +428,15 @@
     },
     "full": {
       "description": "All native z8-extended photography modules (Live Photo + FilmSim/HDF + 3D LUT + C64 + Portrait + Native S&Q + Bird AF + AI AF Policy/B1/CVT1/FaceNP + VIP Face Priority Re-ID + AirDrop playback sender; zero USB diagnostic hooks by default — opt in via --enable usb-diag)",
-      "modules": [
-        "live-photo",
-        "filmsim-hdf",
-        "lut-3d",
-        "c64-slots",
-        "portrait-video",
-        "sq-video",
-        "dx-fx",
-        "video-dual-card",
-        "bird-af",
-        "ai-af",
-        "face-priority",
-        "mf-confirm",
-        "focus-distance",
-        "hs-rate",
-        "lut-dial",
-        "airdrop"
-      ]
+      "modules": ["live-photo", "filmsim-hdf", "lut-3d", "c64-slots", "portrait-video", "sq-video", "dx-fx", "video-dual-card", "bird-af", "ai-af", "face-priority", "hs-rate", "mf-confirm", "focus-distance", "lut-dial", "airdrop"]
     },
     "core-no-lut": {
       "description": "High-framerate 60 fps profile without 3D LUT (keeps Live Photo + FilmSim/3-Style HDF + Zf Grain + C64 + Portrait + Native S&Q + Bird AF + AI AF + VIP Face Priority; links zero-overhead LUT & USB diag stubs)",
-      "modules": [
-        "live-photo",
-        "filmsim-hdf",
-        "c64-slots",
-        "portrait-video",
-        "sq-video",
-        "dx-fx",
-        "video-dual-card",
-        "bird-af",
-        "ai-af",
-        "face-priority",
-        "mf-confirm",
-        "focus-distance",
-        "hs-rate"
-      ]
+      "modules": ["live-photo", "filmsim-hdf", "c64-slots", "portrait-video", "sq-video", "dx-fx", "video-dual-card", "bird-af", "ai-af", "face-priority", "hs-rate", "mf-confirm", "focus-distance"]
     },
     "bird-only": {
       "description": "Legacy 60 fps bird preset with its original selection. Use --profile core --enable bird-af for Bird AF alone.",
-      "modules": [
-        "live-photo",
-        "filmsim-hdf",
-        "c64-slots",
-        "portrait-video",
-        "sq-video",
-        "dx-fx",
-        "bird-af",
-        "ai-af",
-        "face-priority",
-        "hs-rate"
-      ]
+      "modules": ["live-photo", "filmsim-hdf", "c64-slots", "portrait-video", "sq-video", "dx-fx", "bird-af", "ai-af", "face-priority", "hs-rate"]
     }
   }
 }

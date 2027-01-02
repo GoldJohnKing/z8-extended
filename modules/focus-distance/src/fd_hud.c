@@ -72,12 +72,12 @@ uint32_t fd_hud_dirty_hash(const fd_reading_t *reading, const fd_anchor_t *ancho
     return h;
 }
 
-int fd_hud_build_scene(const fd_reading_t *reading, const fd_anchor_t *anchor,
-                       uint16_t screen_w, uint16_t screen_h, uint8_t is_evf,
-                       FxScene *scene, FxSceneCommand *cmds, uint32_t cmd_cap,
-                       uint8_t *data_buf, uint32_t data_cap)
+int fd_hud_compose_pill_sprite(const fd_reading_t *reading, const fd_anchor_t *anchor,
+                               uint16_t screen_w, uint16_t screen_h, uint8_t is_evf,
+                               uint8_t *buf, uint32_t cap,
+                               uint16_t out_rect[4], uint32_t *out_bytes)
 {
-    if (!reading || !anchor || !scene || !cmds || cmd_cap < 3u || !data_buf) return 0;
+    if (!reading || !anchor || !buf || !out_rect || !out_bytes) return 0;
     if (!reading->valid || !anchor->visible || anchor->w == 0u || anchor->h == 0u) return 0;
     if (screen_w == 0u || screen_h == 0u) return 0;
     if ((uint32_t)anchor->x + (uint32_t)anchor->w > screen_w ||
@@ -87,18 +87,17 @@ int fd_hud_build_scene(const fd_reading_t *reading, const fd_anchor_t *anchor,
     uint32_t ph = anchor->h;
     uint32_t stride = pw * 4u;
     uint32_t img_bytes = stride * ph;
-    uint32_t hdr_off = 0u;
     uint32_t pix_off = align4((uint32_t)sizeof(FxSceneImage));
-    if (pix_off + img_bytes > data_cap) return 0;
+    if (pix_off + img_bytes > cap) return 0;
 
     FxSceneImage hdr = {
         .width = pw, .height = ph, .stride = stride,
         .format = FX_SCENE_RGBA8, .pixels = pix_off, .reserved = 0u
     };
     const uint8_t *hb = (const uint8_t *)&hdr;
-    for (uint32_t i = 0u; i < (uint32_t)sizeof(hdr); ++i) data_buf[hdr_off + i] = hb[i];
+    for (uint32_t i = 0u; i < (uint32_t)sizeof(hdr); ++i) buf[i] = hb[i];
 
-    uint8_t *pix = data_buf + pix_off;
+    uint8_t *pix = buf + pix_off;
     /* Fill semi-transparent dark backdrop (#101010 @ ~85% alpha), rounding 1 px corners */
     for (uint32_t y = 0u; y < ph; ++y) {
         for (uint32_t x = 0u; x < pw; ++x) {
@@ -154,9 +153,29 @@ int fd_hud_build_scene(const fd_reading_t *reading, const fd_anchor_t *anchor,
         }
     }
 
+    out_rect[0] = anchor->x;
+    out_rect[1] = anchor->y;
+    out_rect[2] = anchor->w;
+    out_rect[3] = anchor->h;
+    *out_bytes = pix_off + img_bytes;
+    return 1;
+}
+
+int fd_hud_build_scene(const fd_reading_t *reading, const fd_anchor_t *anchor,
+                       uint16_t screen_w, uint16_t screen_h, uint8_t is_evf,
+                       FxScene *scene, FxSceneCommand *cmds, uint32_t cmd_cap,
+                       uint8_t *data_buf, uint32_t data_cap)
+{
+    if (!scene || !cmds || cmd_cap < 3u) return 0;
+    uint16_t r[4] = {0u, 0u, 0u, 0u};
+    uint32_t bytes = 0u;
+    if (!fd_hud_compose_pill_sprite(reading, anchor, screen_w, screen_h, is_evf,
+                                    data_buf, data_cap, r, &bytes)) {
+        return 0;
+    }
     cmds[0] = (FxSceneCommand){ FX_SCENE_CLEAR, FX_SCENE_KEEP, 0u, 0u, 0u, 0u };
-    cmds[1] = (FxSceneCommand){ FX_SCENE_RECT, anchor->x, anchor->y, 1u, 1u, FD_RGB_BG };
-    cmds[2] = (FxSceneCommand){ FX_SCENE_IMAGE, anchor->x, anchor->y, anchor->w, anchor->h, hdr_off };
+    cmds[1] = (FxSceneCommand){ FX_SCENE_RECT, r[0], r[1], 1u, 1u, FD_RGB_BG };
+    cmds[2] = (FxSceneCommand){ FX_SCENE_IMAGE, r[0], r[1], r[2], r[3], 0u };
 
     scene->width = screen_w;
     scene->height = screen_h;
@@ -164,7 +183,7 @@ int fd_hud_build_scene(const fd_reading_t *reading, const fd_anchor_t *anchor,
     scene->count = 3u;
     scene->commands = cmds;
     scene->data = data_buf;
-    scene->data_bytes = pix_off + img_bytes;
+    scene->data_bytes = bytes;
     scene->data_capacity = data_cap;
     return 1;
 }

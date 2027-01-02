@@ -30,7 +30,14 @@ static uint32_t isqrt32(uint32_t x)
 
 static mf_guide_dir_t decode_dir(uint32_t dir_raw, uint8_t in_focus)
 {
-    if (in_focus || dir_raw == Z8_MF_RAW_IN_FOCUS) return MF_GUIDE_DIR_IN_FOCUS;
+    (void)in_focus;
+    /* Stock MF writes 1..3 to 0x0A038FBEDC (0x40E11FB0..0x40E12028).
+     * Reject NONE (0) and BLINK (4) first so a stale AF-S byte at 0x0A037DBED0
+     * can never force a false green in-focus guide on dark/blank/defocused frames. */
+    if (dir_raw == Z8_MF_RAW_NONE || dir_raw >= Z8_MF_RAW_BLINK) {
+        return MF_GUIDE_DIR_NONE;
+    }
+    if (dir_raw == Z8_MF_RAW_IN_FOCUS) return MF_GUIDE_DIR_IN_FOCUS;
     if (dir_raw == Z8_MF_RAW_POS) return MF_GUIDE_DIR_NEAR;
     if (dir_raw == Z8_MF_RAW_NEG) return MF_GUIDE_DIR_FAR;
     return MF_GUIDE_DIR_NONE;

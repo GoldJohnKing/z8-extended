@@ -291,8 +291,7 @@ def entry_points(manifest: dict) -> set[str]:
 
 
 def check_references(owners: dict[Path, str], manifests: dict[str, dict], depends: dict[str, set[str]],
-                     nm: str = 'llvm-nm', tables: Path | None = None,
-                     core_exports: set[str] | tuple[str, ...] = ()) -> list[str]:
+                     nm: str = 'llvm-nm', tables: Path | None = None) -> list[str]:
     """Modules with a manifest are used through their exports and use only what they depend on.
 
     A name that no object defines comes from the linker script, such as the borders of the state of all
@@ -301,7 +300,7 @@ def check_references(owners: dict[Path, str], manifests: dict[str, dict], depend
     """
     chained = {f'{h["handler"]}_next' for m in manifests.values() for h in m['hooks'] if 'before' in h}
     by_path = {str(k): v for k, v in owners.items()}
-    defined: dict[str, set[str]] = {name: {'core'} for name in core_exports}
+    defined: dict[str, set[str]] = {}
     wanted: list[tuple[str, str]] = []
     for line in subprocess.check_output([nm, '-A', '-g', *by_path], text=True).splitlines():
         head, _, name = line.rpartition(' ')

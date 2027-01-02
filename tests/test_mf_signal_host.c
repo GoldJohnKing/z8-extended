@@ -69,9 +69,23 @@ static void test_route_a_fallback_and_low_peak_default(void)
     mf_signal_eval_route_a(1u, 1u, 900u, 1000u, 150u, &s);
     assert(s.valid == 1u && s.dir == MF_GUIDE_DIR_IN_FOCUS && s.spread_q8 == 0u);
 
-    /* Invalid dir hides */
+    /* Invalid dir hides EVEN when stale AF-S in_focus byte == 1 */
     mf_signal_eval_route_a(0u, 0u, 500u, 1000u, 180u, &s);
     assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE);
+    mf_signal_eval_route_a(0u, 1u, 500u, 1000u, 210u, &s);
+    assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE);
+    mf_signal_eval_route_a(4u, 1u, 500u, 1000u, 220u, &s);
+    assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE);
+
+    /* Route B also rejects stale AF-S in_focus=1 on NONE/BLINK and does not force green on POS */
+    mf_route_b_filter_t flt;
+    mf_signal_reset(&flt);
+    mf_signal_eval_route_b(&flt, 0u, 1u, 500, 100, 230u, &s);
+    assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE);
+    mf_signal_eval_route_b(&flt, 4u, 1u, 500, 100, 240u, &s);
+    assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE);
+    mf_signal_eval_route_b(&flt, 2u, 1u, 500, 100, 250u, &s);
+    assert(s.valid == 1u && s.dir == MF_GUIDE_DIR_NEAR && s.spread_q8 >= 24u);
 }
 
 int main(void)

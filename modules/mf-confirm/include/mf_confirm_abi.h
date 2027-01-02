@@ -66,6 +66,7 @@ enum {
 
 typedef struct {
     uint32_t enabled;
+    uint32_t shutdown;
     uint32_t qualify_state;
     uint64_t gate_calls;
     uint64_t gate_accept;
@@ -73,14 +74,15 @@ typedef struct {
     uint32_t last_mode;
     uint32_t last_lens;
     uint32_t last_dir_raw;
-    uint8_t  trap_state;
-    uint32_t trap_change_ms;
+    uint64_t trap_packed;      /* ((uint64_t)state << 32) | change_ms */
     uint32_t defocus_since_ms;
 } mf_confirm_gate_t;
 
 extern uint32_t mf_confirm_enabled_flag;
-extern uint64_t mf_confirm_thresh_accept_cnt;
 extern mf_confirm_gate_t mf_confirm_gate_state;
+#ifdef V71R7_HOST_TEST
+extern uint32_t mf_confirm_host_now_ms;
+#endif
 
 uint32_t mf_confirm_admit_step(mf_confirm_gate_t *g, uint32_t orig_ret,
                                uint32_t mf_mode, uint32_t lens_type,
@@ -91,8 +93,18 @@ void     mf_confirm_update_trap_state(mf_confirm_gate_t *g, uint8_t in_focus,
                                       uint32_t dir_raw, uint32_t now_ms);
 uint8_t  z8_mf_confirm_get_state(uint32_t *out_age_ms);
 void     mf_confirm_apply(const uint8_t *values);
+void     mf_confirm_set_shutdown(uint32_t shut);
+uint32_t mf_confirm_is_shutdown(void);
 uint8_t  mf_confirm_get_cfg(uint32_t idx);
 uint32_t mf_confirm_admit_el1_hook(uint32_t orig_ret);
 uint32_t mf_confirm_now_ms(void);
+
+/* Shared LiveView overlay exports consumed by core/runtime/media/overlay.inc */
+uint32_t z8_mf_confirm_overlay_built(void);
+uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_sharp_status);
+int      z8_mf_confirm_overlay_compose_guide(uint32_t vw, uint32_t vh, uint8_t *buf, uint32_t cap,
+                                             uint16_t out_rect[4], uint32_t *out_bytes);
+int      z8_mf_confirm_overlay_compose_sharp(uint32_t vw, uint32_t vh, uint8_t *buf, uint32_t cap,
+                                             uint16_t out_rect[4], uint32_t *out_bytes);
 
 #endif /* Z8_MF_CONFIRM_ABI_H */

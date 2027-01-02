@@ -12,7 +12,7 @@
 #include "z8_display_vg.h"
 
 #ifndef V71R7_HOST_TEST
-#include "z8_nf_shared.h"
+#include "z8_features.h"
 #endif
 
 #define FD_HUD_THROTTLE_MS   33u    /* <= 30 Hz redraw ceiling */
@@ -96,13 +96,12 @@ static uint8_t fd_ctrl_range_visible(uint32_t idx_begin, uint32_t idx_end)
 void fd_tick(void)
 {
 #ifndef V71R7_HOST_TEST
-    if (z8_nf_is_safe_bypass() || !__atomic_load_n(&fd_cfg[FD_CFG_MASTER], __ATOMIC_ACQUIRE)) {
+    if ((z8_system_state() != Z8_SYSTEM_READY) || !__atomic_load_n(&fd_cfg[FD_CFG_MASTER], __ATOMIC_ACQUIRE)) {
         fd_detach_overlay();
         return;
     }
 
-    FxNativeView view = fx_native_current_view();
-    if (view.id != fx_native_display_profile.shooting_view_id) {
+    if (!fx_native_display_global_ready()) {
         fd_detach_overlay();
         return;
     }

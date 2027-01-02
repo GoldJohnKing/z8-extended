@@ -5,7 +5,7 @@
 #include "mf_confirm_abi.h"
 
 #ifndef V71R7_HOST_TEST
-#include "z8_nf_shared.h"
+#include "z8_features.h"
 #endif
 
 uint32_t mf_confirm_enabled_flag;
@@ -41,7 +41,7 @@ void mf_confirm_apply(const uint8_t *values)
         }
     }
 #ifndef V71R7_HOST_TEST
-    if (z8_nf_is_safe_bypass()) {
+    if ((z8_system_state() != Z8_SYSTEM_READY)) {
         en = 0u;
     }
 #endif
@@ -181,7 +181,7 @@ uint8_t z8_mf_confirm_get_state(uint32_t *out_age_ms)
 uint32_t mf_confirm_admit_el1_hook(uint32_t orig_ret)
 {
 #ifndef V71R7_HOST_TEST
-    if (z8_nf_is_safe_bypass() || !__atomic_load_n(&mf_confirm_enabled_flag, __ATOMIC_ACQUIRE)) {
+    if ((z8_system_state() != Z8_SYSTEM_READY) || !__atomic_load_n(&mf_confirm_enabled_flag, __ATOMIC_ACQUIRE)) {
         return orig_ret;
     }
     uint32_t mf_mode = *(const volatile uint32_t *)(uintptr_t)Z8_DRAM_MF_MODE_VA;

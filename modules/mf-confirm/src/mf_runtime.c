@@ -12,38 +12,9 @@
 #include "z8_display_vg.h"
 
 #ifndef V71R7_HOST_TEST
-#include "z8_nf_shared.h"
+#include "z8_features.h"
+#include "z8_layer0_tap.h"
 #endif
-
-/* Always-on Layer 0 completed Pool 0 frame tap (core/layer0/v71r7_lut_abi.h) */
-#define MF_POOL0_TAP_VA          UINT64_C(0xA11640300)
-#define MF_POOL0_TAP_MAGIC       UINT32_C(0x50543050)
-#define MF_POOL0_TAP_SLOTS       4u
-
-typedef struct {
-    uint64_t seq;
-    uint64_t y_norm;
-    uint64_t uv_norm;
-    uint64_t enq_us;
-    uint64_t source_stamp;
-    uint16_t width;
-    uint16_t height;
-    uint16_t y_stride;
-    uint16_t uv_stride;
-} mf_pool0_slot_t;
-
-typedef struct {
-    uint32_t        magic;
-    uint32_t        active_route;
-    uint64_t        alloc_seq;
-    uint64_t        head_seq;
-    uint64_t        last_enq_us;
-    uint32_t        last_dt_us;
-    uint32_t        route_epoch;
-    uint32_t        last_wh;
-    uint32_t        reserved[5];
-    mf_pool0_slot_t slots[MF_POOL0_TAP_SLOTS];
-} mf_pool0_tap_t;
 
 #define MF_HUD_THROTTLE_MS       33u  /* <= 30 Hz redraw ceiling for 120 Hz EVF safety */
 #define MF_HUD_CMD_CAP           16u
@@ -122,21 +93,11 @@ static int mf_sample_l0_y_plane(uint16_t box_x, uint16_t box_y,
                                 uint32_t now_ms)
 {
 #ifndef V71R7_HOST_TEST
-    const volatile mf_pool0_tap_t *tap = (const volatile mf_pool0_tap_t *)(uintptr_t)MF_POOL0_TAP_VA;
-    if (tap->magic != MF_POOL0_TAP_MAGIC) return 0;
-    uint64_t head = __atomic_load_n(&tap->head_seq, __ATOMIC_ACQUIRE);
-    if (head == 0u) return 0;
+    Z8Layer0YPlane yplane;
+    if (!z8_layer0_latest_y_plane(&yplane)) return 0;
 
-    const volatile mf_pool0_slot_t *slot = &tap->slots[head & (MF_POOL0_TAP_SLOTS - 1u)];
-    uint64_t s1 = __atomic_load_n(&slot->seq, __ATOMIC_ACQUIRE);
-    if (s1 == 0u || s1 != head) return 0;
-    uint64_t y_va = slot->y_norm;
-    uint16_t fw = slot->width;
-    uint16_t fh = slot->height;
-    uint16_t st = slot->y_stride;
-    if (y_va < UINT64_C(0x0A00000000) || y_va >= UINT64_C(0x0A40000000)) return 0;
-    if (fw < 64u || fh < 64u || fw > 4096u || fh > 4096u || st < fw) return 0;
-
+    uint16_t fw = yplane.width;
+    uint16_t fh = yplane.height;
     uint16_t rx = (uint16_t)(((uint32_t)box_x * (uint32_t)fw) / (screen_w ? screen_w : 1u));
     uint16_t ry = (uint16_t)(((uint32_t)box_y * (uint32_t)fh) / (screen_h ? screen_h : 1u));
     uint16_t rw = (uint16_t)(((uint32_t)box_w * (uint32_t)fw) / (screen_w ? screen_w : 1u));
@@ -144,10 +105,9 @@ static int mf_sample_l0_y_plane(uint16_t box_x, uint16_t box_y,
     if (rw < 8u) rw = 8u;
     if (rh < 8u) rh = 8u;
 
-    int updated = mf_meter_step(&mf_meter, (const uint8_t *)(uintptr_t)y_va,
-                                fw, fh, st, rx, ry, rw, rh, now_ms);
-    uint64_t s2 = __atomic_load_n(&slot->seq, __ATOMIC_ACQUIRE);
-    if (s2 != s1) return 0;
+    int updated = mf_meter_step(&mf_meter, (const uint8_t *)(uintptr_t)yplane.y_va,
+                                fw, fh, yplane.y_stride, rx, ry, rw, rh, now_ms);
+    if (!z8_layer0_y_plane_still_valid(yplane.seq)) return 0;
     return updated;
 #else
     (void)box_x; (void)box_y; (void)box_w; (void)box_h;
@@ -168,7 +128,7 @@ void mf_confirm_shutdown(void)
 void mf_confirm_tick(void)
 {
 #ifndef V71R7_HOST_TEST
-    if (z8_nf_is_safe_bypass() || !mf_confirm_get_cfg(MF_CFG_MASTER)) {
+    if ((z8_system_state() != Z8_SYSTEM_READY) || !mf_confirm_get_cfg(MF_CFG_MASTER)) {
         mf_detach_overlay();
         return;
     }
@@ -181,8 +141,7 @@ void mf_confirm_tick(void)
         return;
     }
 
-    FxNativeView view = fx_native_current_view();
-    if (view.id != fx_native_display_profile.shooting_view_id) {
+    if (!fx_native_display_global_ready()) {
         mf_detach_overlay();
         return;
     }

@@ -120,7 +120,8 @@ def check_manifest(data: dict, directory: Path) -> list[str]:
         if not (is_flash or is_ram) or int(h['va'], 16) % 4 or h['kind'] not in ('B', 'BL', 'PTR64', 'ADDR') \
                 or not re.fullmatch(r'([0-9a-f]{8})+', h['stock']) or not features.is_c_name(h['handler']):
             problems.append(f'{where}: invalid hook {h["va"]}')
-        elif is_ram and (h['kind'] != 'PTR64' or not is_ram_init_va(int(h['va'], 16))):
+        elif is_ram and (h['kind'] != 'PTR64' or not is_ram_init_va(int(h['va'], 16))
+                         or int(h['va'], 16) + len(bytes.fromhex(h['stock'])) > RAM_INIT_HI):
             problems.append(f'{where}: 9-digit hook {h["va"]} must be a PTR64 inside the RAM init image')
         elif h['kind'] == 'PTR64' and (int(h['va'], 16) % 8 or len(h['stock']) != 16):
             problems.append(f'{where}: {h["va"]} is not an aligned 8-byte pointer')
@@ -160,9 +161,8 @@ def manifest_hooks(manifests: dict[str, dict]) -> list[dict]:
         for h in m['hooks']:
             if 'before' in h:
                 continue
-            va = int(h['va'], 16)
-            reg_va = f'0x{ram_init_flash_va(va):08X}' if is_ram_init_va(va) else h['va']
-            out.append({'va': reg_va, 'owner': f'module:{mid}', 'handler': h['handler'], 'bytes': len(h['stock']) // 2})
+            va = hook_image_va(int(h['va'], 16))
+            out.append({'va': f'0x{va:08X}', 'owner': f'module:{mid}', 'handler': h['handler'], 'bytes': len(h['stock']) // 2})
     return out
 
 
@@ -172,7 +172,7 @@ def shared_hooks(modules: list[str], manifests: dict[str, dict]) -> dict[int, li
     for mid in modules:
         for h in manifests[mid]['hooks']:
             if 'before' in h:
-                out.setdefault(int(h['va'], 16), []).append((mid, h))
+                out.setdefault(hook_image_va(int(h['va'], 16)), []).append((mid, h))
     return out
 
 

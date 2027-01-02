@@ -41,12 +41,17 @@ class RamInitPtr64Tests(unittest.TestCase):
             {'va': '0xA029EB918', 'stock': '1f2003d5', 'kind': 'B', 'handler': 'bad_b'},
             {'va': '0xA029EB91C', 'stock': 'e4f7e24000000000', 'kind': 'PTR64', 'handler': 'bad_align'},
             {'va': '0xA02807FF8', 'stock': 'e4f7e24000000000', 'kind': 'PTR64', 'handler': 'bad_lo'},
+            {'va': '0xA02AB4FFC', 'stock': 'e4f7e24000000000', 'kind': 'PTR64', 'handler': 'bad_edge'},
             {'va': '0xA02AB5000', 'stock': 'e4f7e24000000000', 'kind': 'PTR64', 'handler': 'bad_hi'},
+            {'va': '0xA029EB918', 'stock': 'e4f7e24000000000', 'kind': 'PTR64', 'handler': 'bad_before', 'before': 'other', 'why': 'x'},
         ]
         for hook in bad_cases:
             with self.subTest(hook=hook):
                 probs = zone.check_manifest({**base, 'hooks': [hook]}, SUBJECT_AF_DIR)
                 self.assertTrue(probs, f'Expected rejection for {hook}')
+        # Exact upper aligned slot 0xA02AB4FF8..0xA02AB5000 is valid
+        ok_edge = {'va': '0xA02AB4FF8', 'stock': 'e4f7e24000000000', 'kind': 'PTR64', 'handler': 'ok_edge'}
+        self.assertEqual(zone.check_manifest({**base, 'hooks': [ok_edge]}, SUBJECT_AF_DIR), [])
 
 
 class SchemeAUiGenerationTests(unittest.TestCase):
@@ -80,6 +85,8 @@ class SchemeAUiGenerationTests(unittest.TestCase):
 class HostCUnitTests(unittest.TestCase):
     def test_subject_af_host_c_asan_ubsan(self):
         clang = find_tool('clang')
+        if not clang:
+            self.skipTest('clang not found')
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / 'test_subject_af_host'
             subprocess.run([
@@ -95,6 +102,8 @@ class HostCUnitTests(unittest.TestCase):
 
     def test_ext_menu_ui_scheme_a_subpage_and_on_off_toggle(self):
         clang = find_tool('clang')
+        if not clang:
+            self.skipTest('clang not found')
         tables_c = features.generate_c(['subject-af'], {'subject-af': MANIFEST})
         harness = r'''
 #include <assert.h>
@@ -132,8 +141,12 @@ int main(void) {
     assert(b.arrow == 1u && b.toggle == 0u);
     assert(view_title(&u) == &z8_features[0].root.title);
 
+    /* Parent focus saved on VIEW_FEATURE must survive remember() calls inside a sub-page */
+    u.positions[VIEW_FEATURE].row = 1u;
     /* Enter Photo sub-page (feature_sub = 2): 10 rows */
     u.feature_sub = 2u;
+    remember(&u);
+    assert(u.positions[VIEW_FEATURE].row == 1u);
     uint32_t pcnt = 0u;
     const Z8FeatureRow *prows = feature_rows(0u, 2u, &pcnt);
     assert(pcnt == 10u && prows != NULL);
@@ -200,6 +213,49 @@ int main(void) {
             ], check=True)
             out = subprocess.check_output([str(exe)], text=True)
             self.assertIn('SCHEME_A_UI_OK', out)
+
+    def test_bird_menu_disables_dead_rows_under_subject_af(self):
+        clang = find_tool('clang')
+        if not clang:
+            self.skipTest('clang not found')
+        harness = r'''
+#include <assert.h>
+#include <stdio.h>
+#include "z8_bird_af.h"
+#include "z8_features.h"
+int main(void) {
+    struct z8_bird_options o = {0};
+    assert(!z8_bird_key_there(Z8_BIRD_KEY_SINGLE));
+    assert(!z8_bird_key_there(Z8_BIRD_KEY_DYNAMIC));
+    assert(z8_bird_key_there(Z8_BIRD_KEY_3D));
+    /* ROW_SINGLE (4) and ROW_DYNAMIC (5) are read-only "Subject AF" and pressing is a no-op */
+    assert(z8_bird_menu_switch(&o, 4u) == Z8_BIRD_ROW_CHOICE);
+    assert(z8_bird_menu_switch(&o, 5u) == Z8_BIRD_ROW_CHOICE);
+    const Z8Text *v4 = z8_bird_menu_value(&o, 4u);
+    const Z8Text *v5 = z8_bird_menu_value(&o, 5u);
+    assert(v4 == v5 && v4->en[0] == 'S' && v4->en[7] == ' ');
+    uint8_t before = o.switches;
+    z8_bird_menu_press(&o, 4u);
+    z8_bird_menu_press(&o, 5u);
+    assert(o.switches == before);
+    puts("BIRD_MENU_SUBJECT_AF_OK");
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            (tdp / 'harness.c').write_text(harness, encoding='utf-8')
+            exe = tdp / 'bird_menu_saf'
+            subprocess.run([
+                clang, '-std=c11', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+                '-Wall', '-Wextra', '-Werror', '-DZ8_SUBJECT_AF=1',
+                f'-I{REPO_ROOT / "core/include"}',
+                str(REPO_ROOT / 'modules/bird-af/bird_menu.c'),
+                str(tdp / 'harness.c'),
+                '-o', str(exe),
+            ], check=True)
+            out = subprocess.check_output([str(exe)], text=True)
+            self.assertIn('BIRD_MENU_SUBJECT_AF_OK', out)
 
 
 if __name__ == '__main__':

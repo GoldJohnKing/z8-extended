@@ -66,6 +66,10 @@ class CheckTests(unittest.TestCase):
     def test_page(self):
         self.refused('^a menu page has 1 to 13 rows$', self.rows(), self.rows(*[EXTRA] * 14), {'menu': {**PAGE, 'rows': EXTRA}})
         self.assertEqual(features.check({**GOOD, **self.rows(*[EXTRA] * 13)}), [])
+        # Sub-page without show, sub-page with multi-choice row, and >13 sub-page rows rejected
+        self.assertEqual(features.check({**GOOD, **self.rows({'title': 'Sub', 'help': 'Help', 'rows': [MODE, EXTRA]})}), [])
+        self.refused('^row 1: a sub-page has 1 to 13 rows$', self.rows({'title': 'Sub', 'help': 'Help', 'rows': []}),
+                     self.rows({'title': 'Sub', 'help': 'Help', 'rows': [EXTRA] * 14}))
         self.refused('^menu needs title, help and at most show$', {'menu': without(PAGE, 'help')}, {'menu': {**PAGE, 'key': 'mode'}})
         self.refused('^menu needs title, help and either key with choices or show$', {'menu': {}}, {'menu': []}, {'menu': without(MODE, 'title')})
 

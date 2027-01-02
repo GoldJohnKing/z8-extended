@@ -74,7 +74,16 @@ void z8_subject_af_apply(const uint8_t *values)
     uint32_t sys = z8_system_state();
     uint32_t word = z8_subject_af_pack_state(sys, values);
 
-    __atomic_store_n(&z8_subject_af_state, word, __ATOMIC_RELEASE);
+    __atomic_store_n(&z8_subject_af_state, word, __ATOMIC_SEQ_CST);
+    /* Close Dekker TOCTOU window with worker-thread z8_features_off():
+     * if Safe Bypass landed while this UI call was computing word, re-zero now. */
+    if (word && z8_system_state() != Z8_SYSTEM_READY) {
+        word = 0u;
+        __atomic_store_n(&z8_subject_af_state, 0u, __ATOMIC_SEQ_CST);
+        __atomic_store_n(&g_prev_state, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_refresh_pending, 0u, __ATOMIC_RELEASE);
+        return;
+    }
     if (word != __atomic_load_n(&g_prev_state, __ATOMIC_ACQUIRE)) {
         __atomic_store_n(&g_prev_state, word, __ATOMIC_RELEASE);
         if (sys == Z8_SYSTEM_READY) {
@@ -168,7 +177,7 @@ static uint32_t read_photo_dyn_size(void)
 #endif
 }
 
-uint32_t z8_subject_af_photo_mask(void)
+static uint32_t subject_af_photo_mask(void)
 {
     uint32_t state = __atomic_load_n(&z8_subject_af_state, __ATOMIC_ACQUIRE);
     if (!(state & (1u << SAF_STATE_ACTIVE_BIT)))
@@ -178,7 +187,7 @@ uint32_t z8_subject_af_photo_mask(void)
 
 uint32_t z8_subject_af_photo_areas(void)
 {
-    uint32_t mask = z8_subject_af_photo_mask();
+    uint32_t mask = subject_af_photo_mask();
     if (!mask)
         return 0u;
     uint32_t areas = 0u;

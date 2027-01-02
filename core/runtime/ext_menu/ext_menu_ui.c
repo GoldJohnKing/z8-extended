@@ -986,6 +986,7 @@ void ext_menu_relayout_end_bar(void *page) {
 }
 
 static void remember(ExtUiCtx *u) {
+    if (u->view == VIEW_FEATURE && u->feature_sub) return;
     ExtPosition *p = &u->positions[u->view];
     p->row = (uint16_t)ld_u16(u->page + 0x32u);
     p->scroll = (uint16_t)ld_u16(u->page + 0x58u);
@@ -1844,7 +1845,10 @@ int ext_menu_entry(void *page) {
         u->help_pending = 0u;
         restore_help = hp;
         u->bound = 0u;
-        if (!hp) memset(u->positions, 0, sizeof u->positions);
+        if (!hp) {
+            memset(u->positions, 0, sizeof u->positions);
+            u->feature_sub = 0u;
+        }
         u->reset_armed = 0u;
         u->reset_done = 0u;
         u->language = UINT32_MAX;

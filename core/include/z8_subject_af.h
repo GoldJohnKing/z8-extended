@@ -11,6 +11,5 @@
 #define Z8_SUBJECT_AF_AREA_DYNAMIC  (1u << 2)
 
 uint32_t z8_subject_af_photo_areas(void);
-uint32_t z8_subject_af_photo_mask(void);
 
 #endif /* Z8_SUBJECT_AF_H */

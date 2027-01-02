@@ -88,10 +88,16 @@ static const Z8Text vrs[Z8_BIRD_VRS] = {
 #ifdef Z8_SPAF
 static const Z8Text by_spaf = LABEL4("SPAF", "SPAF", "SPAF", "SPAF");
 #endif
+#ifdef Z8_SUBJECT_AF
+static const Z8Text by_subject_af = LABEL4("Subject AF", "Subject AF", "Subject AF", "Subject AF");
+#endif
 static const uint8_t switches[Z8_BIRD_ROWS] = {
-    [ROW_DYNAMIC] = Z8_BIRD_DYNAMIC_OFF, [ROW_3D] = Z8_BIRD_3D_OFF, [ROW_FTZ_RATE] = Z8_BIRD_FTZ_RATE_OFF,
+#ifndef Z8_SUBJECT_AF
+    [ROW_DYNAMIC] = Z8_BIRD_DYNAMIC_OFF,
+#endif
+    [ROW_3D] = Z8_BIRD_3D_OFF, [ROW_FTZ_RATE] = Z8_BIRD_FTZ_RATE_OFF,
     [ROW_LIMITER] = Z8_BIRD_LIMITER_ON, [ROW_FULL_RATE] = Z8_BIRD_FULL_RATE_ON, [ROW_BURST] = Z8_BIRD_BURST_OFF,
-#ifndef Z8_SPAF
+#if !defined(Z8_SPAF) && !defined(Z8_SUBJECT_AF)
     [ROW_SINGLE] = Z8_BIRD_SINGLE_ON,
 #endif
 };
@@ -118,6 +124,10 @@ const Z8Text *z8_bird_menu_value(const struct z8_bird_options *o, uint32_t row)
 #ifdef Z8_SPAF
     if (row == ROW_SINGLE)
         return &by_spaf;
+#endif
+#ifdef Z8_SUBJECT_AF
+    if (row == ROW_SINGLE || row == ROW_DYNAMIC)
+        return &by_subject_af;
 #endif
     return &states[z8_bird_switch(o, switches[row])];
 }

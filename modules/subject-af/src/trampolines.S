@@ -237,6 +237,8 @@ END z8_saf_effective_gate
  * 16. 0x40E23930: Native Z8 producer gate (replaces cbz w8, #0x40e23a54).
  * Allows enabled Single (w8 == 0, domain-checked) and enabled Photo Dynamic
  * (w8 == 1, size-checked) into 0x40E23A5C. Preserves w8/w9/w10 on passthrough.
+ * Note: 0x40E23934 executes `cmp w8, #1` immediately, so NZCV is dead on the
+ * w8 != 0 fallback path.
  * -------------------------------------------------------------------------- */
 ENTRY z8_saf_producer_gate
     cbnz    w8, .Lprod_chk_dyn
@@ -275,6 +277,9 @@ END z8_saf_producer_gate
  * Single (w1 == 0) passes through to 0x40E24AE4 (native 1x1 box + hysteresis).
  * Dynamic (w1 == 1) when enabled for live size (0xA03D48524):
  *   0=S -> 3x3 (0x40E24AB0), 1=M -> 5x5, 2=L -> 11x9 (0x40E24ACC).
+ * Note: matches stock Wide-L (0x40E24A78) without pre-clamping because
+ * 0x40E038E8 computes 16-bit modular coordinates and 0x40E24B80..0x40E24BC0
+ * loads signed ldrsh and clamps against the subject rectangle.
  * -------------------------------------------------------------------------- */
 ENTRY z8_saf_f02_box_size
     sub     w17, w1, #1
@@ -353,13 +358,29 @@ END z8_saf_report_dynamic
 /* --------------------------------------------------------------------------
  * 20. 0x40F2CB34: OSD shown flags for Dynamic (replaces and w10, w3, #2).
  * NZCV IS LIVE! Zero flag-setting instructions allowed.
+ * Scratch w11 is dead (0x40F2CB38 immediately executes and w11, w3, #-2).
+ * Checks exact live Dynamic S/M/L bit (0xA03D48524) without touching NZCV.
  * -------------------------------------------------------------------------- */
 ENTRY z8_saf_shown_dynamic
     LOAD_STATE w10, x16
-    ubfx    w10, w10, #SAF_PHOTO_DYN_BIT, #1
+    tbz     w10, #SAF_PHOTO_DYN_BIT, .Lsdyn_off
+    LOAD_DRAM32 w11, x16, SAF_DYN_SIZE_VA
+    cbz     w11, .Lsdyn_ok
+    sub     w16, w11, #1
+    cbz     w16, .Lsdyn_ok
+    sub     w16, w11, #2
+    cbnz    w16, .Lsdyn_off
+.Lsdyn_ok:
+    and     w10, w10, #0x00E
+    lsr     w10, w10, #1
+    lsr     w10, w10, w11
+    and     w10, w10, #1
     lsl     w10, w10, #2
     orr     w10, w10, #2
     and     w10, w3, w10
+    GOTO    0x40F2CB38
+.Lsdyn_off:
+    and     w10, w3, #2
     GOTO    0x40F2CB38
 END z8_saf_shown_dynamic
 

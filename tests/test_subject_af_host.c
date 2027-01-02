@@ -11,6 +11,7 @@
 
 /* Host stubs */
 static uint32_t g_host_sys_state = Z8_SYSTEM_STARTING;
+static uint32_t g_host_sys_race_flip = 0u;
 static uint32_t g_host_dyn_size = 0u;
 static uint32_t g_eff_calls = 0u;
 static uint32_t g_eff_last_id = 0u;
@@ -18,7 +19,15 @@ static uint32_t g_set_calls = 0u;
 static uint32_t g_set_last_count = 0u;
 static uint32_t g_set_last_ids[2] = {0u, 0u};
 
-uint32_t z8_system_state(void) { return g_host_sys_state; }
+uint32_t z8_system_state(void)
+{
+    uint32_t s = g_host_sys_state;
+    if (g_host_sys_race_flip) {
+        g_host_sys_race_flip = 0u;
+        g_host_sys_state = Z8_SYSTEM_STOCK;
+    }
+    return s;
+}
 uint32_t z8_saf_host_dyn_size(void) { return g_host_dyn_size; }
 
 void z8_saf_stock_effective_changed(uint32_t count, const uint32_t *ids, uint32_t arg2)
@@ -189,9 +198,19 @@ static void test_apply_tick_and_exports(void)
     g_host_sys_state = Z8_SYSTEM_STOCK;
     z8_subject_af_apply(v);
     assert(z8_subject_af_state == 0u);
-    assert(z8_subject_af_photo_mask() == 0u);
+    assert(subject_af_photo_mask() == 0u);
     assert(z8_subject_af_photo_areas() == 0u);
     assert(g_eff_calls == 2u && g_set_calls == 2u);
+
+    /* Simulate Dekker TOCTOU race: z8_system_state() returns READY on entry,
+     * then worker flips g_system -> Z8_SYSTEM_STOCK before post-store re-check. */
+    g_host_sys_state = Z8_SYSTEM_READY;
+    g_host_sys_race_flip = 1u;
+    z8_subject_af_apply(v);
+    assert(z8_subject_af_state == 0u);
+    assert(g_prev_state == 0u);
+    assert(g_refresh_pending == 0u);
+    assert(z8_subject_af_photo_areas() == 0u);
 }
 
 static void test_show_callbacks(void)

@@ -416,9 +416,11 @@ def audit_resources(root: Path = REPO_ROOT) -> list[str]:
                  if h.get('shared_with') and not h.get('why')]
     # Both WAV implementations own the same shutter sites. build_plan rejects
     # selecting both. Check each alternative against every other owner.
+    area_problems: list[str] = []
     for excl_wav in ('module:card-wav', 'compat:wav'):
         for excl_saf in ('module:subject-af', 'compat:spaf'):
-            problems += audit_areas(a for a in areas if a.owner not in (excl_wav, excl_saf))
+            area_problems += audit_areas(a for a in areas if a.owner not in (excl_wav, excl_saf))
+    problems += list(dict.fromkeys(area_problems))
     return problems + audit_dram(resources, areas) + audit_flags(resources) \
         + audit_sources(resources, root) + audit_placed_sources(root, automatic, [(a.lo, a.hi) for a in areas if a.bank])
 

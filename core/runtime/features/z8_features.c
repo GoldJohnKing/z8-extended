@@ -195,7 +195,7 @@ void z8_features_reset(void)
 void z8_features_off(void)
 {
     expire_session();
-    __atomic_store_n(&g_system, Z8_SYSTEM_STOCK, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_system, Z8_SYSTEM_STOCK, __ATOMIC_SEQ_CST);
     for (uint32_t n = 0; n < z8_feature_count; n++)
         apply(n);
 }

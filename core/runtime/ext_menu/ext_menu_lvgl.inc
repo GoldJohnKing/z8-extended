@@ -494,6 +494,7 @@ typedef struct {
     ExtSnapshot z8ui_snap;
 #endif
     uint32_t feature_sub; /* 0 = feature root, else 1-based parent row */
+    uint8_t  z8ui_feat_sub_focus_mem;
 } ExtUiCtx;
 /* Test tools read these two on the camera. New fields go to the end. */
 _Static_assert(offsetof(ExtUiCtx, view) == 28u && offsetof(ExtUiCtx, row_count) == 76u, "ExtUiCtx prefix");
@@ -532,7 +533,7 @@ EXT_Z8UI_SEC static uint32_t ext_z8ui_page_id(const ExtUiCtx *u) {
 EXT_Z8UI_SEC static uint32_t ext_z8ui_get_focus_mem(const ExtUiCtx *u) {
     if (!u) return 0u;
     if (u->view == VIEW_FEATURE) {
-        if (u->feature_sub) return 0u;
+        if (u->feature_sub) return (uint32_t)u->z8ui_feat_sub_focus_mem;
         return (u->feature < EXT_Z8UI_MAX_FEATURES) ? (uint32_t)u->z8ui_feat_focus_mem[u->feature] : 0u;
     }
     return (u->view < Z8UI_VIEW_COUNT) ? (uint32_t)u->z8ui_focus_mem[u->view] : 0u;
@@ -541,8 +542,8 @@ EXT_Z8UI_SEC static uint32_t ext_z8ui_get_focus_mem(const ExtUiCtx *u) {
 EXT_Z8UI_SEC static void ext_z8ui_set_focus_mem(ExtUiCtx *u, uint32_t focus) {
     if (!u) return;
     if (u->view == VIEW_FEATURE) {
-        if (!u->feature_sub && u->feature < EXT_Z8UI_MAX_FEATURES)
-            u->z8ui_feat_focus_mem[u->feature] = (uint8_t)focus;
+        if (u->feature_sub) u->z8ui_feat_sub_focus_mem = (uint8_t)focus;
+        else if (u->feature < EXT_Z8UI_MAX_FEATURES) u->z8ui_feat_focus_mem[u->feature] = (uint8_t)focus;
     } else if (u->view < Z8UI_VIEW_COUNT) {
         u->z8ui_focus_mem[u->view] = (uint8_t)focus;
     }
@@ -1761,7 +1762,7 @@ static uint32_t ext_layout_and_hash(ExtUiCtx *u, const Z8UiPage *table, const Ex
 
     /* Do not dirty the native touch-scroll backing surface on unrelated AF counters.
      * Hash the actual localized rows and header, never struct padding. */
-    uint32_t h = snap->safe_bypass ^ (snap->bypass_reason << 4) ^ (snap->active_drive << 12) ^ (snap->af_birds << 20);
+    uint32_t h = snap->safe_bypass ^ (snap->bypass_reason << 4) ^ (snap->active_drive << 12) ^ (snap->af_birds << 20) ^ (u->feature_sub << 24);
     for (uint32_t i = 0u; i < cnt; ++i) {
         WBuf row;
         format_row(u, snap, i, lang, &row);
@@ -1893,6 +1894,10 @@ int ext_menu_entry(void *page) {
         u->active = 1u;
         ++u->epoch;
         u->view = hp ? hv : VIEW_ROOT;
+        if (!hp) {
+            u->feature_sub = 0u;
+            u->z8ui_feat_sub_focus_mem = 0u;
+        }
         u->help_pending = 0u;
         restore_help = hp;
         saved_row = hr;
@@ -2535,6 +2540,7 @@ int ext_menu_activate(void *action_arg) {
                 if (u->z8ui_active) ext_z8ui_mirror_focus(u, ext_z8ui_table());
 #endif
                 u->feature_sub = row;
+                u->z8ui_feat_sub_focus_mem = 0u;
                 render_view(u, u->page, 1, 0);
                 return 0;
             }

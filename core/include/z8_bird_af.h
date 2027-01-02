@@ -47,6 +47,10 @@ static inline int z8_bird_key_there(uint32_t key)
     if (key == Z8_BIRD_KEY_SINGLE)
         return 0;
 #endif
+#ifdef Z8_SUBJECT_AF
+    if (key == Z8_BIRD_KEY_SINGLE || key == Z8_BIRD_KEY_DYNAMIC)
+        return 0;
+#endif
     return key < Z8_BIRD_KEYS;
 }
 

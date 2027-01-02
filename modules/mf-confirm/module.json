@@ -130,10 +130,10 @@
           "ja": "合焦鮮鋭度インジケーター"
         },
         "help": {
-          "en": "Show live contrast sharpness meter in\nthe upper LiveView area in MF mode.",
-          "sc": "手动对焦时在取景界面顶部第二排实时显示\n当前区域的反差锐度进度条。",
-          "tc": "手動對焦時在取景介面頂部第二排即時顯示\n目前區域的反差銳度進度條。",
-          "ja": "MF時にライブビュー上部2段目へ現在の\nコントラスト鮮鋭度バーを表示します。"
+          "en": "Show live contrast sharpness meter in\nthe upper safe area in MF mode.",
+          "sc": "手动对焦时在取景界面上方安全区实时显示\n当前区域的反差锐度与峰值刻度。",
+          "tc": "手動對焦時在取景介面上方安全區即時顯示\n目前區域的反差銳度與峰值刻度。",
+          "ja": "MF時にライブビュー上部安全域へ現在の\nコントラスト鮮鋭度とピークを表示。"
         }
       },
       {

@@ -80,12 +80,13 @@ typedef struct {
     uint16_t tw;
     uint16_t th;
     int16_t  fill_px;
+    int16_t  peak_px;
     uint8_t  show_bar;
     uint8_t  show_nr;
     uint8_t  ring_dir;
     uint8_t  is_evf;
     uint8_t  valid;
-    uint8_t  pad;
+    uint8_t  pad[3];
 } mf_sharp_cache_t;
 
 static mf_guide_cache_t mf_guide_cache;
@@ -1022,14 +1023,17 @@ void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
     uint16_t sh = in->screen_h ? in->screen_h : 682u;
     uint8_t is_evf = effective_evf(in, sw, sh);
 
-    /* Sharpness Indicator positioned centered on Top Row 2 across Photo and Video
-     * (Landscape & Portrait, LCD & EVF): clear of Row 1 top status icons, LIVE/S&Q
-     * left badges, Face Priority badge, and Portrait Video bottom/side rails. */
-    uint16_t bar_w  = is_evf ? 240u : 180u;
-    uint16_t bar_h  = is_evf ? 24u  : 20u;
-    uint16_t nr_w   = is_evf ? 28u  : 24u;
-    uint16_t nr_h   = is_evf ? 26u  : 22u;
-    uint16_t nr_gap = is_evf ? 10u  : 8u;
+    /* Unified Photo+Video upper-safe-area Sharpness Indicator audited against all
+     * 8 Nikon Z8 C3.11 + Portrait Video layout tables plus LIVE, S&Q, Face Priority:
+     *  - LCD Landscape (720x480): 182x16 @ y=267‰ (128..144), 0 overlap in standard LV
+     *  - LCD Portrait  (480x720): 182x16 @ y=300‰ (216..232), 0 overlap in all modes
+     *  - EVF Landscape (1280x960): 240x20 @ y=184‰ (176..196), 0 overlap incl. Horizon
+     *  - EVF Portrait  (960x1280): 240x20 @ y=257‰ (328..348), 0 overlap in all modes */
+    uint16_t bar_w  = is_evf ? 210u : 156u;
+    uint16_t bar_h  = is_evf ? 18u  : 14u;
+    uint16_t nr_w   = is_evf ? 22u  : 20u;
+    uint16_t nr_h   = is_evf ? 20u  : 16u;
+    uint16_t nr_gap = is_evf ? 8u   : 6u;
     int show_nr = (in->sharp_on || in->nr_always) ? 1 : 0;
 
     uint16_t total_w = 0u;
@@ -1050,9 +1054,9 @@ void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
 
     uint32_t y_permille;
     if (sw >= sh) {
-        y_permille = is_evf ? 112u : 117u; /* EVF 107/960, LCD 56/480 (80/682) */
+        y_permille = is_evf ? 184u : 267u; /* EVF 176/960, LCD 128/480 (182/682) */
     } else {
-        y_permille = is_evf ? 88u : 80u;   /* EVF 112/1280, LCD 57/720 (81/1024) */
+        y_permille = is_evf ? 257u : 300u; /* EVF 328/1280, LCD 216/720 (307/1024) */
     }
     int32_t sharp_y = (int32_t)(((uint32_t)sh * y_permille) / 1000u);
 
@@ -1148,6 +1152,7 @@ uint32_t mf_hud_dirty_hash(const mf_hud_input_t *in,
     if (meter) {
         h = (h ^ meter->valid) * 16777619u;
         h = (h ^ (meter->fill_q8 >> 1)) * 16777619u;
+        h = (h ^ (meter->peak_q8 >> 1)) * 16777619u;
     }
     return h;
 }
@@ -1375,12 +1380,17 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
 
     uint8_t is_evf = effective_evf(in, in->screen_w, in->screen_h);
     int32_t fill_px = 0;
+    int32_t peak_px = 0;
     if (show_bar) {
         int32_t bw = (int32_t)lay.sharp_w;
         int32_t max_fill = (bw > 14) ? (bw - 14) : 0;
         fill_px = (max_fill > 0)
             ? (int32_t)(((uint32_t)max_fill * (uint32_t)meter->fill_q8 + 127u) / 255u) : 0;
         if (fill_px > max_fill) fill_px = max_fill;
+        uint32_t pk_q8 = (meter->peak_q8 >= meter->fill_q8) ? (uint32_t)meter->peak_q8 : (uint32_t)meter->fill_q8;
+        if (pk_q8 > 255u) pk_q8 = 255u;
+        peak_px = (max_fill > 0) ? (int32_t)(((uint32_t)max_fill * pk_q8 + 127u) / 255u) : 0;
+        if (peak_px > max_fill) peak_px = max_fill;
     }
 
     FxSceneImage hdr = {
@@ -1396,6 +1406,7 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
         mf_sharp_cache.show_bar == (uint8_t)show_bar &&
         mf_sharp_cache.show_nr == (uint8_t)show_nr &&
         mf_sharp_cache.fill_px == (int16_t)fill_px &&
+        mf_sharp_cache.peak_px == (int16_t)peak_px &&
         mf_sharp_cache.ring_dir == in->ring_dir &&
         mf_sharp_cache.is_evf == is_evf) {
         int hdr_ok = 1;
@@ -1421,31 +1432,44 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
     clear_rgba_buf(pix, img_bytes);
 
     /* Nikon stock Focus Distance bar style (BMP[2396]/BMP[2397] + 0x40420194):
-     * transparent open-top U-bracket + pure-white fill bar inside 2 px pure-black stroke. */
+     * transparent open-top U-bracket + pure-white live bar + 2 px peak-hold tick
+     * inside 2 px pure-black stroke. */
     if (show_bar) {
         int32_t bw = (int32_t)lay.sharp_w;
         int32_t bh = (int32_t)lay.sharp_h;
         int32_t by = (int32_t)((th > (uint32_t)bh) ? ((th - (uint32_t)bh) >> 1) : 0u);
+        int32_t fill_bot = by + bh - 5;
 
         fill_rect_rgba(pix, tw, th, 0, by, 7, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
         fill_rect_rgba(pix, tw, th, bw - 7, by, bw, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
-        fill_rect_rgba(pix, tw, th, 0, by + bh - 6, bw, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
+        fill_rect_rgba(pix, tw, th, 0, by + bh - 5, bw, by + bh, MF_RGB_BAR_OUTLINE, 0xFFu);
         if (fill_px > 0) {
             int32_t fx1 = 7 + fill_px + 2;
             if (fx1 > bw - 5) fx1 = bw - 5;
-            fill_rect_rgba(pix, tw, th, 5, by, fx1, by + bh - 4, MF_RGB_BAR_OUTLINE, 0xFFu);
+            fill_rect_rgba(pix, tw, th, 5, by, fx1, by + bh - 3, MF_RGB_BAR_OUTLINE, 0xFFu);
+        }
+        int32_t tick_x = 0;
+        int show_tick = (peak_px > fill_px + 2 && bw > 18) ? 1 : 0;
+        if (show_tick) {
+            tick_x = 7 + peak_px - 2;
+            if (tick_x < 7) tick_x = 7;
+            if (tick_x > bw - 9) tick_x = bw - 9;
+            fill_rect_rgba(pix, tw, th, tick_x - 2, by, tick_x + 4, by + bh - 3, MF_RGB_BAR_OUTLINE, 0xFFu);
         }
 
         fill_rect_rgba(pix, tw, th, 2, by + 2, 5, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
         fill_rect_rgba(pix, tw, th, bw - 5, by + 2, bw - 2, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
         fill_rect_rgba(pix, tw, th, 2, by + bh - 4, bw - 2, by + bh - 2, MF_RGB_BAR_FILL, 0xFFu);
-        if (fill_px > 0) {
-            fill_rect_rgba(pix, tw, th, 7, by + 2, 7 + fill_px, by + bh - 6, MF_RGB_BAR_FILL, 0xFFu);
+        if (fill_px > 0 && fill_bot > by + 2) {
+            fill_rect_rgba(pix, tw, th, 7, by + 2, 7 + fill_px, fill_bot, MF_RGB_BAR_FILL, 0xFFu);
+        }
+        if (show_tick && fill_bot > by + 2) {
+            fill_rect_rgba(pix, tw, th, tick_x, by + 2, tick_x + 2, fill_bot, MF_RGB_BAR_FILL, 0xFFu);
         }
     }
 
     if (show_nr) {
-        uint16_t px_size = is_evf ? 24u : 20u;
+        uint16_t px_size = is_evf ? 18u : 14u;
         uint8_t ch = in->ring_dir ? (uint8_t)'R' : (uint8_t)'N';
         const uint8_t *a8 = 0;
         uint16_t gw = 0u, gh = 0u;
@@ -1463,6 +1487,7 @@ int mf_hud_compose_sharp_sprite(const mf_hud_input_t *in,
     mf_sharp_cache.tw       = (uint16_t)tw;
     mf_sharp_cache.th       = (uint16_t)th;
     mf_sharp_cache.fill_px  = (int16_t)fill_px;
+    mf_sharp_cache.peak_px  = (int16_t)peak_px;
     mf_sharp_cache.show_bar = (uint8_t)show_bar;
     mf_sharp_cache.show_nr  = (uint8_t)show_nr;
     mf_sharp_cache.ring_dir = in->ring_dir;

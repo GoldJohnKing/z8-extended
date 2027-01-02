@@ -349,15 +349,20 @@ static __attribute__((section(".reserve_slot_a"),noinline,minsize)) uint32_t ico
         }
         for(uint32_t li=0u;result!=0u && li<EXT_LAYER_COUNT;++li) {
             UiOverlayLayer *L=&u->ext_layers[li];
-            if(L->need_erase) {
+            if(L->need_erase && L->active) {
+                uint32_t cb_save=d->callbacks;
+                uint32_t rp=icon32_paint_scene_pair(d,&fx_native_display_profile,&L->backing,&L->erase_scene,&L->scene);
+                d->callbacks=cb_save;
+                if(rp==2u)blocked=1u;
+                else if(rp==0u){result=0u;break;}
+            } else if(L->need_erase) {
                 uintptr_t eb=0;
                 uint32_t cb_save=d->callbacks;
                 uint32_t re=icon32_paint_scene(d,&fx_native_display_profile,0,&eb,&L->erase_scene);
                 d->callbacks=cb_save;
                 if(re==2u)blocked=1u;
                 else if(re==0u){result=0u;break;}
-            }
-            if(L->active) {
+            } else if(L->active) {
                 uint32_t cb_save=d->callbacks;
                 uint32_t rp=icon32_paint_scene(d,&fx_native_display_profile,0,&L->backing,&L->scene);
                 d->callbacks=cb_save;
@@ -636,11 +641,13 @@ static __attribute__((section(".reserve_slot_a"),noinline,minsize)) int live_ui_
     return ((*(const volatile uint32_t *)pg)>>16u)==0x5D7u;
 }
 /* Guard CPU2 compositor submit (0x403efed8) against stealing Nikon's unlocked
- * screen-capture / transition blit descriptors at 0xA032BBE00/40/80 (+0x10 ptr). */
+ * screen-capture / transition blit descriptors at 0xA032BBE00/40/80 (+0x10 ptr)
+ * and against 0x403F0628 waiting on 0xA032C561C while holding gui_mutex. */
 static inline int live_ui_blit_idle(void) {
     return !(*(const volatile uintptr_t *)(uintptr_t)UINT64_C(0xa032bbe10) ||
              *(const volatile uintptr_t *)(uintptr_t)UINT64_C(0xa032bbe50) ||
-             *(const volatile uintptr_t *)(uintptr_t)UINT64_C(0xa032bbe90));
+             *(const volatile uintptr_t *)(uintptr_t)UINT64_C(0xa032bbe90) ||
+             *(const volatile uint8_t   *)(uintptr_t)UINT64_C(0xa032c561c));
 }
 /* Normal exit: retire just this attachment. No full-backing clear. */
 static __attribute__((section(".reserve_slot_a"),noinline,minsize)) void icon32_hide_display(UiState *u,int reflow) {
@@ -977,17 +984,23 @@ static __attribute__((noinline,minsize)) void indicator(UiState *u,uint32_t stat
         if(++u->icon_fail_streak>=ICON32_HEAL_AFTER){u->icon_heals++;icon32_unlink_stale(u);}
     }
 }
-/* The shared core profile points here only in the diagnostic candidate.
- * Count the actual native submit call, preserving all arguments and return. */
+/* Serialize compositor submit (0x403efed8) under gui_mutex so the overlay worker
+ * cannot composite Group 1 while Nikon's GUI thread (0x403f0b80) is mid-clear/redraw
+ * of live widgets such as the Video Portrait histogram (0x1f41). Also defers cleanly
+ * whenever live_ui_blit_idle() is false (including 0xA032C561C != 0). */
 __attribute__((noinline,minsize))
 uint64_t live_ui_evf_submit(void *progress,uint32_t groups,uint32_t outputs) {
     UiState *u=ui();if(u)atomic_fetch_add_explicit(&u->evf_diag.submits,1u,memory_order_relaxed);
+    icon32_lock();
     if(!live_ui_blit_idle()) {
         if(u)atomic_store_explicit(&u->submit_deferred,1u,memory_order_release);
+        icon32_unlock();
         return 0u;
     }
     if(u)atomic_store_explicit(&u->submit_deferred,0u,memory_order_release);
-    return FN(0x403efed8,uint64_t (*)(void *,uint32_t,uint32_t))(progress,groups,outputs);
+    uint64_t rc=FN(0x403efed8,uint64_t (*)(void *,uint32_t,uint32_t))(progress,groups,outputs);
+    icon32_unlock();
+    return rc;
 }
 
 static void overlay_poll_services(UiState *u) {

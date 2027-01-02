@@ -20,7 +20,7 @@
 #endif
 
 #define MF_HUD_THROTTLE_MS      33u /* <= 30 Hz steady-state & Layer 0 sharpness sampling */
-#define MF_HUD_MOVE_COALESCE_MS  8u /* <= 120 Hz coalesce cap for live Plane-3 box moves  */
+#define MF_HUD_MOVE_COALESCE_MS 16u /* <= 60 Hz VSync coalesce cap for live Plane-3 moves */
 #define MF_PDAF_STALE_MS       350u /* Staleness guard for mf_pdaf_slot (ms)              */
 
 /* Lock-free 2-slot Plane-3 AF box observer (slot 0 = LCD, slot 1 = EVF).
@@ -182,10 +182,14 @@ static void mf_meter_copy(mf_meter_state_t *dst, const mf_meter_state_t *src)
     dst->peak           = src->peak;
     dst->last_sample_ms = src->last_sample_ms;
     dst->last_valid_ms  = src->last_valid_ms;
+    dst->peak_hold_ms   = src->peak_hold_ms;
+    dst->peak_decay_ms  = src->peak_decay_ms;
     dst->last_cx        = src->last_cx;
     dst->last_cy        = src->last_cy;
-    dst->valid          = src->valid;
+    dst->last_luma_mean = src->last_luma_mean;
     dst->fill_q8        = src->fill_q8;
+    dst->peak_q8        = src->peak_q8;
+    dst->valid          = src->valid;
 }
 
 static uint8_t mf_read_stock_f8_reverse_ring(void)
@@ -601,8 +605,74 @@ static void mf_resolve_focus_box(uint16_t vw, uint16_t vh, uint8_t cam_pose,
     mf_hud_project_af_box(2048, 2048, 240, 260, vw, vh, cam_pose, bx, by, bw, bh);
 }
 
-static __attribute__((noinline)) void mf_sample_l0_y_plane(uint16_t bx, uint16_t by, uint16_t bw, uint16_t bh,
-                                 uint16_t vw, uint16_t vh, uint8_t cam_pose, uint32_t now_ms)
+/* Read raw landscape sensor-aligned Plane-3 focus box (dw x dh, e.g. 1024x682 or 1280x960)
+ * directly for Pool 0 Y-plane sampling without portrait rotation round-trips. */
+static int mf_read_plane3_raw_slot(uint32_t slot_idx,
+                                   int32_t *out_x, int32_t *out_y,
+                                   int32_t *out_w, int32_t *out_h,
+                                   int32_t *out_dw, int32_t *out_dh)
+{
+    const mf_plane3_slot_t *s = &mf_plane3_slots[slot_idx];
+    uint8_t cur_pv = mf_read_pv_sw();
+    for (uint32_t tries = 0u; tries < 8u; ++tries) {
+        uint32_t seq1 = __atomic_load_n(&s->seq, __ATOMIC_ACQUIRE);
+        if (seq1 & 1u) {
+            mf_cpu_yield();
+            continue;
+        }
+        uint8_t valid = __atomic_load_n(&s->valid, __ATOMIC_RELAXED);
+        uint8_t pv_sw = __atomic_load_n(&s->pv_sw, __ATOMIC_RELAXED);
+        int32_t bx    = (int32_t)__atomic_load_n(&s->bx, __ATOMIC_RELAXED);
+        int32_t by    = (int32_t)__atomic_load_n(&s->by, __ATOMIC_RELAXED);
+        int32_t bw    = (int32_t)__atomic_load_n(&s->bw, __ATOMIC_RELAXED);
+        int32_t bh    = (int32_t)__atomic_load_n(&s->bh, __ATOMIC_RELAXED);
+        int32_t dw    = (int32_t)__atomic_load_n(&s->disp_w, __ATOMIC_RELAXED);
+        int32_t dh    = (int32_t)__atomic_load_n(&s->disp_h, __ATOMIC_RELAXED);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        uint32_t seq2 = __atomic_load_n(&s->seq, __ATOMIC_RELAXED);
+        if (seq1 != seq2) {
+            mf_cpu_yield();
+            continue;
+        }
+        if (!valid || pv_sw != cur_pv || dw < 320 || dh < 240 || bw <= 0 || bh <= 0 || dw < dh) {
+            return 0;
+        }
+        *out_x = bx; *out_y = by; *out_w = bw; *out_h = bh;
+        *out_dw = dw; *out_dh = dh;
+        return 1;
+    }
+    return 0;
+}
+
+static void mf_resolve_raw_focus_box(uint16_t vw, uint16_t vh,
+                                     int32_t *rx, int32_t *ry, int32_t *rw, int32_t *rh,
+                                     int32_t *rdw, int32_t *rdh)
+{
+    uint32_t primary = (vw >= 1200u || vh >= 1200u) ? 1u : 0u;
+    if (mf_read_plane3_raw_slot(primary, rx, ry, rw, rh, rdw, rdh)) return;
+    if (mf_read_plane3_raw_slot(primary ^ 1u, rx, ry, rw, rh, rdw, rdh)) return;
+
+    int32_t dw = (primary == 1u) ? 1280 : 1024;
+    int32_t dh = (primary == 1u) ? 960  : 682;
+    int32_t cx = dw >> 1;
+    int32_t cy = dh >> 1;
+#ifndef V71R7_HOST_TEST
+    const volatile int16_t *gxy = (const volatile int16_t *)(uintptr_t)Z8_DRAM_MF_AF_GRID_XY_VA;
+    int16_t gx = gxy[0];
+    int16_t gy = gxy[1];
+#else
+    int16_t gx = mf_runtime_host_env.grid_xy[0];
+    int16_t gy = mf_runtime_host_env.grid_xy[1];
+#endif
+    if ((uint32_t)(int32_t)gx < 37u && (uint32_t)(int32_t)gy < 25u && (gx != 0 || gy != 0)) {
+        cx = (((int32_t)gx * 2 + 1) * dw) / 74;
+        cy = (((int32_t)gy * 2 + 1) * dh) / 50;
+    }
+    *rx = cx - 24; *ry = cy - 24; *rw = 48; *rh = 48;
+    *rdw = dw; *rdh = dh;
+}
+
+static __attribute__((noinline)) void mf_sample_l0_y_plane(uint16_t vw, uint16_t vh, uint32_t now_ms)
 {
     Z8Layer0YPlane yp;
 #ifndef V71R7_HOST_TEST
@@ -621,43 +691,64 @@ static __attribute__((noinline)) void mf_sample_l0_y_plane(uint16_t bx, uint16_t
         return;
     }
 
-    /* Map viewport focus box to Pool 0 Y-plane coordinates.
-     * When display viewport is portrait (vw < vh) while Pool 0 Y-plane remains landscape
-     * (yp.width > yp.height), apply the exact inverse of mf_hud_project_af_box rotation. */
-    uint32_t s_vw = vw ? (uint32_t)vw : 1u;
-    uint32_t s_vh = vh ? (uint32_t)vh : 1u;
-    int32_t rx_i, ry_i, rw_i, rh_i;
-    if (vw < vh && yp.width > yp.height) {
-        int32_t pcx = (int32_t)bx + (int32_t)(bw >> 1);
-        int32_t pcy = (int32_t)by + (int32_t)(bh >> 1);
-        int32_t lx_c, ly_c;
-        if (cam_pose == 1u) {
-            lx_c = (int32_t)(((uint32_t)(s_vh - (uint32_t)pcy) * yp.width) / s_vh);
-            ly_c = (int32_t)(((uint32_t)pcx * yp.height) / s_vw);
-        } else {
-            lx_c = (int32_t)(((uint32_t)pcy * yp.width) / s_vh);
-            ly_c = (int32_t)(((uint32_t)(s_vw - (uint32_t)pcx) * yp.height) / s_vw);
-        }
-        rw_i = (int32_t)(((uint32_t)bh * yp.width) / s_vh);
-        rh_i = (int32_t)(((uint32_t)bw * yp.height) / s_vw);
-        if (rw_i < 8) rw_i = 8;
-        if (rh_i < 8) rh_i = 8;
-        rx_i = lx_c - (rw_i >> 1);
-        ry_i = ly_c - (rh_i >> 1);
-        if (rx_i < 0) rx_i = 0;
-        if (ry_i < 0) ry_i = 0;
-        if (rx_i + rw_i > (int32_t)yp.width)  rx_i = (int32_t)yp.width  - rw_i;
-        if (ry_i + rh_i > (int32_t)yp.height) ry_i = (int32_t)yp.height - rh_i;
-        if (rx_i < 0) { rx_i = 0; rw_i = (int32_t)yp.width; }
-        if (ry_i < 0) { ry_i = 0; rh_i = (int32_t)yp.height; }
+    /* Project raw landscape sensor-aligned focus box onto Pool 0 Y-plane directly,
+     * subtracting centered letterbox bars (Video LCD 54 px, Photo EVF 54 px, Video EVF 120 px)
+     * and clamping to a compact [24, 48] px dense ROI centered on the PDAF point. */
+    int32_t bx = 0, by = 0, bw = 48, bh = 48, dw = 1024, dh = 682;
+    mf_resolve_raw_focus_box(vw, vh, &bx, &by, &bw, &bh, &dw, &dh);
+    if (dw <= 0) dw = 1024;
+    if (dh <= 0) dh = 682;
+
+    int32_t bcx = bx + (bw >> 1);
+    int32_t bcy = by + (bh >> 1);
+    int32_t yw  = (int32_t)yp.width;
+    int32_t yh  = (int32_t)yp.height;
+
+    int32_t scaled_dh = (dh * yw + (dw >> 1)) / dw;
+    int32_t scaled_dw = (dw * yh + (dh >> 1)) / dh;
+    int32_t cx_yp, cy_yp, rw_i, rh_i;
+
+    if (scaled_dh > yh + 2) {
+        /* Vertical letterbox (e.g. 16:9 Video on 3:2 LCD or 3:2/16:9 on 4:3 EVF). */
+        int32_t lb_y = (scaled_dh - yh) >> 1;
+        cx_yp = (bcx * yw + (dw >> 1)) / dw;
+        cy_yp = ((bcy * scaled_dh + (dh >> 1)) / dh) - lb_y;
+        rw_i  = (bw * yw + (dw >> 1)) / dw;
+        rh_i  = (bh * scaled_dh + (dh >> 1)) / dh;
+    } else if (scaled_dw > yw + 2) {
+        /* Horizontal pillarbox. */
+        int32_t lb_x = (scaled_dw - yw) >> 1;
+        cx_yp = ((bcx * scaled_dw + (dw >> 1)) / dw) - lb_x;
+        cy_yp = (bcy * yh + (dh >> 1)) / dh;
+        rw_i  = (bw * scaled_dw + (dw >> 1)) / dw;
+        rh_i  = (bh * yh + (dh >> 1)) / dh;
     } else {
-        rx_i = (int32_t)(((uint32_t)bx * yp.width) / s_vw);
-        ry_i = (int32_t)(((uint32_t)by * yp.height) / s_vh);
-        rw_i = (int32_t)(((uint32_t)bw * yp.width) / s_vw);
-        rh_i = (int32_t)(((uint32_t)bh * yp.height) / s_vh);
-        if (rw_i < 8) rw_i = 8;
-        if (rh_i < 8) rh_i = 8;
+        cx_yp = (bcx * yw + (dw >> 1)) / dw;
+        cy_yp = (bcy * yh + (dh >> 1)) / dh;
+        rw_i  = (bw * yw + (dw >> 1)) / dw;
+        rh_i  = (bh * yh + (dh >> 1)) / dh;
     }
+
+    if (rw_i < 24) rw_i = 24;
+    if (rh_i < 24) rh_i = 24;
+    if (rw_i > 48) rw_i = 48;
+    if (rh_i > 48) rh_i = 48;
+    if (rw_i > yw) rw_i = yw;
+    if (rh_i > yh) rh_i = yh;
+
+    if (cx_yp < 0) cx_yp = 0;
+    if (cy_yp < 0) cy_yp = 0;
+    if (cx_yp >= yw) cx_yp = yw - 1;
+    if (cy_yp >= yh) cy_yp = yh - 1;
+
+    int32_t rx_i = cx_yp - (rw_i >> 1);
+    int32_t ry_i = cy_yp - (rh_i >> 1);
+    if (rx_i < 0) rx_i = 0;
+    if (ry_i < 0) ry_i = 0;
+    if (rx_i + rw_i > yw) rx_i = yw - rw_i;
+    if (ry_i + rh_i > yh) ry_i = yh - rh_i;
+    if (rx_i < 0) { rx_i = 0; rw_i = yw; }
+    if (ry_i < 0) { ry_i = 0; rh_i = yh; }
 
     mf_meter_state_t staged;
     mf_meter_copy(&staged, &mf_wk.meter);
@@ -940,7 +1031,7 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
     /* Layer 0 sharpness sampling exclusively feeds the Sharpness Indicator bar. */
     if (sharp_on &&
         (!wk->has_sharp_sample || mf_elapsed_ms(now_ms, wk->last_sharp_ms) >= MF_HUD_THROTTLE_MS)) {
-        mf_sample_l0_y_plane(bx, by, bw, bh, (uint16_t)vw, (uint16_t)vh, cam_pose, now_ms);
+        mf_sample_l0_y_plane((uint16_t)vw, (uint16_t)vh, now_ms);
         wk->last_sharp_ms = now_ms;
         wk->has_sharp_sample = 1u;
     }

@@ -2740,8 +2740,8 @@ SECTIONS {
             s1_img[at:at + hook.size] = hook.encode(old)
             installed.append(hook)
 
-    # The compositor submit guard also protects the S&Q and Face overlays.
-    if live_enabled or sq_enabled or face_enabled:
+    # The compositor submit guard also protects S&Q, Face and MF Confirm overlays.
+    if live_enabled or sq_enabled or face_enabled or 'mf-confirm' in zone_modules:
         evf_ptr_at = s0_syms['fx_native_display_profile'] + 0x100
         s1_img[evf_ptr_at - BASE:evf_ptr_at - BASE + 8] = struct.pack('<Q', symbols['live_ui_evf_submit'])
     ledger.hook_step(s1_img, installed, symbol_owner, beside='core')

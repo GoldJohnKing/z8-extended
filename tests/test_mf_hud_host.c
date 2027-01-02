@@ -42,9 +42,9 @@ static int sprite_has_rgb(const uint8_t *buf, uint32_t bytes,
     return 0;
 }
 
-static void test_top_row2_sharpness_placement_and_clear_rails(void)
+static void test_unified_sharpness_placement_and_clear_rails(void)
 {
-    /* LCD logical 720x480: centered on Top Row 2 (y=56..78), clear of Row 1 (0..48) & Face Priority (y=144) */
+    /* LCD logical 720x480: unified Photo+Video upper safe band y=128..144 (267‰), 182x16 */
     mf_hud_input_t in = {
         .screen_w = 720u, .screen_h = 480u, .is_evf = 0u, .portrait_rot = 0u,
         .box_x = 342u, .box_y = 220u, .box_w = 36u, .box_h = 40u,
@@ -52,33 +52,35 @@ static void test_top_row2_sharpness_placement_and_clear_rails(void)
     };
     mf_hud_layout_t lay;
     mf_hud_compute_layout(&in, &lay);
-    assert(lay.sharp_w == 180u && lay.sharp_h == 20u);
-    assert(lay.sharp_y >= 52u && lay.sharp_y + lay.sharp_total_h <= 84u);
-    assert(lay.sharp_x >= 240u && lay.sharp_x + lay.sharp_total_w <= 480u);
+    assert(lay.sharp_w == 156u && lay.sharp_h == 14u && lay.sharp_total_w == 182u && lay.sharp_total_h == 16u);
+    assert(lay.sharp_y == 128u && lay.sharp_y + lay.sharp_total_h == 144u);
+    assert(lay.sharp_x == 269u && lay.sharp_x + lay.sharp_total_w == 451u);
 
-    /* LCD physical 1024x682: Top Row 2 (y=79..101), clear of Row 1 (0..68) */
+    /* LCD physical 1024x682: 267‰ -> y=182..198 */
     in.screen_w = 1024u; in.screen_h = 682u;
     mf_hud_compute_layout(&in, &lay);
-    assert(lay.sharp_y >= 74u && lay.sharp_y + lay.sharp_total_h <= 112u);
+    assert(lay.sharp_y >= 180u && lay.sharp_y + lay.sharp_total_h <= 202u);
 
-    /* LCD portrait 480x720: Top Row 2 (y=57..79), clear of Row 1 (0..48), Face Priority (y=144), S&Q (y=232) */
+    /* LCD portrait 480x720: unified 300‰ -> y=216..232 (clears Row 5 Timecode 210 & FP 187 & S&Q x<=122) */
     in.screen_w = 480u; in.screen_h = 720u; in.portrait_rot = 1u;
     mf_hud_compute_layout(&in, &lay);
-    assert(lay.sharp_w == 180u);
-    assert(lay.sharp_y >= 52u && lay.sharp_y + lay.sharp_total_h <= 90u);
-    assert(lay.sharp_x >= 100u && lay.sharp_x + lay.sharp_total_w <= 380u);
+    assert(lay.sharp_w == 156u && lay.sharp_total_w == 182u && lay.sharp_total_h == 16u);
+    assert(lay.sharp_y == 216u && lay.sharp_y + lay.sharp_total_h == 232u);
+    assert(lay.sharp_x == 149u && lay.sharp_x + lay.sharp_total_w == 331u);
 
-    /* EVF landscape 1280x960: Top Row 2 (y=107..133), clear of Row 1 (0..96) & Face Priority (y=212) */
+    /* EVF landscape 1280x960: unified 184‰ -> y=176..196 (clears Row 2 172 AND Horizon 0x2781 198!) */
     in.screen_w = 1280u; in.screen_h = 960u; in.is_evf = 1u; in.portrait_rot = 0u;
     mf_hud_compute_layout(&in, &lay);
-    assert(lay.sharp_w == 240u && lay.sharp_h == 24u);
-    assert(lay.sharp_y >= 100u && lay.sharp_y + lay.sharp_total_h <= 150u);
+    assert(lay.sharp_w == 210u && lay.sharp_h == 18u && lay.sharp_total_w == 240u && lay.sharp_total_h == 20u);
+    assert(lay.sharp_y == 176u && lay.sharp_y + lay.sharp_total_h == 196u);
+    assert(lay.sharp_x == 520u && lay.sharp_x + lay.sharp_total_w == 760u);
 
-    /* EVF portrait 960x1280: auto-detects EVF via vh >= 1200, Top Row 2 (y=112..138), clear of Row 1 & FP (240) */
+    /* EVF portrait 960x1280: auto-detects EVF via vh >= 1200, unified 257‰ -> y=328..348 (clears 320 & 400) */
     in.screen_w = 960u; in.screen_h = 1280u; in.is_evf = 0u; in.portrait_rot = 2u;
     mf_hud_compute_layout(&in, &lay);
-    assert(lay.sharp_w == 240u);
-    assert(lay.sharp_y >= 104u && lay.sharp_y + lay.sharp_total_h <= 160u);
+    assert(lay.sharp_w == 210u && lay.sharp_total_w == 240u && lay.sharp_total_h == 20u);
+    assert(lay.sharp_y == 328u && lay.sharp_y + lay.sharp_total_h == 348u);
+    assert(lay.sharp_x == 360u && lay.sharp_x + lay.sharp_total_w == 600u);
 }
 
 static void test_canon_and_turn_hint_styles_and_ring_linkage(void)
@@ -289,7 +291,7 @@ static void test_plane3_box_observer_and_runtime_lifecycle(void)
 
     /* Verify stock Focus-Distance-style sharpness bar pixels */
     assert(z8_mf_confirm_overlay_compose_sharp(1024u, 682u, sbuf, sizeof(sbuf), r, &bytes) == 1);
-    assert(r[1] >= 74u && r[1] + r[3] <= 112u); /* Bottom-center below stock distance bar */
+    assert(r[1] >= 180u && r[1] + r[3] <= 202u); /* Bottom-center below stock distance bar */
     assert(sprite_has_rgb(sbuf, bytes, 0xFFu, 0xFFu, 0xFFu, 255) == 1);
     assert(sprite_has_rgb(sbuf, bytes, 0x00u, 0x00u, 0x00u, 255) == 1);
     assert(sprite_has_rgb(sbuf, bytes, 0x54u, 0xDEu, 0xDCu, 1) == 0);
@@ -525,8 +527,8 @@ static void test_fast_move_coalesce_and_guide_sprite_cache(void)
     uint32_t tok_coalesced = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
     assert(tok_coalesced == tok0);
 
-    /* At +9 ms (>= 8 ms, still well below 33 ms): MUST update immediately! */
-    mf_runtime_host_env.now_ms = 5009u;
+    /* At +17 ms (>= 16 ms VSync coalesce cap, still below 33 ms): MUST update immediately! */
+    mf_runtime_host_env.now_ms = 5017u;
     uint32_t tok_fast = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
     assert(tok_fast != 0u && tok_fast != tok0);
 
@@ -851,16 +853,24 @@ static void test_portrait_plane3_tracking_and_subdegree_easing(void)
     int32_t ecy = (int32_t)r[1] + (int32_t)r[3] - 4;
     assert(ecx >= 288 && ecx <= 292 && ecy >= 948 && ecy <= 952);
 
-    /* 3. Sharpness bitmap cache hit: second identical compose reuses buffer without corruption */
+    /* 3. Sharpness bitmap cache hit + 2 px peak-hold tick rendering & cache invalidation */
     mf_meter_state_t ms;
     memset(&ms, 0, sizeof(ms));
-    ms.valid = 1u; ms.fill_q8 = 180u;
+    ms.valid = 1u; ms.fill_q8 = 80u; ms.peak_q8 = 80u;
     hin.sharp_on = 1u; hin.nr_always = 1u;
     uint16_t sr1[4], sr2[4];
     uint32_t sb1 = 0u, sb2 = 0u;
     assert(mf_hud_compose_sharp_sprite(&hin, &ms, sbuf, sizeof(sbuf), sr1, &sb1) == 1);
     assert(mf_hud_compose_sharp_sprite(&hin, &ms, sbuf, sizeof(sbuf), sr2, &sb2) == 1);
     assert(sb1 == sb2 && memcmp(sr1, sr2, sizeof(sr1)) == 0);
+    /* Raise peak_q8 above fill_q8 -> dirty hash MUST change and peak tick renders white pixels */
+    uint32_t h_no_tick = mf_hud_dirty_hash(&hin, NULL, &ms);
+    ms.peak_q8 = 220u;
+    uint32_t h_tick = mf_hud_dirty_hash(&hin, NULL, &ms);
+    assert(h_tick != h_no_tick);
+    static uint8_t sbuf_tick[65536];
+    assert(mf_hud_compose_sharp_sprite(&hin, &ms, sbuf_tick, sizeof(sbuf_tick), sr2, &sb2) == 1);
+    assert(sb2 == sb1 && memcmp(sbuf, sbuf_tick, sb1) != 0);
 
     /* 4. 30 Hz visual easing + decoupled 5 ms PDAF ingestion:
      *    Start IN_FOCUS -> jump to 15x NEAR -> eases smoothly over 33 ms ticks, then settles
@@ -913,11 +923,60 @@ static void test_portrait_plane3_tracking_and_subdegree_easing(void)
     mf_confirm_pdaf_observe_c((uintptr_t)&a0, (uintptr_t)&dout, 1u);
     uint32_t t_settle2 = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
     assert(t_settle1 == t_settle2);
+
+    /* 5. Letterbox-aware raw landscape Pool 0 sampling (Video EVF 1280x720 on 1280x960 canvas,
+     *    120 px top/bottom letterbox) + Portrait cam_pose == 0 transient safety:
+     *    Put a sharp edge ONLY at y=40..120 (corresponding to Plane-3 y=160..240 after -120 lb_y),
+     *    while keeping y=160..240 flat! Without letterbox subtraction, meter would read 0! */
+    static uint8_t evf_vid_y[1280 * 720];
+    memset(evf_vid_y, 80, sizeof(evf_vid_y));
+    for (int y = 40; y < 120; ++y) {
+        for (int x = 280; x < 360; ++x) {
+            evf_vid_y[y * 1280 + x] = (x >= 320) ? 230u : 30u;
+        }
+    }
+    *(int16_t *)(af_frame + 0x0C) = 1280;
+    *(int16_t *)(af_frame + 0x0E) = 960;
+    /* Plane-3 box centered at (320, 200) -> after -120 letterbox maps to (320, 80) in 1280x720! */
+    put_p3_rec(recs + 0 * 16, 296, 176, 48, 2,  7u);
+    put_p3_rec(recs + 1 * 16, 296, 176, 2,  48, 7u);
+    put_p3_rec(recs + 2 * 16, 342, 176, 2,  48, 7u);
+    put_p3_rec(recs + 3 * 16, 296, 222, 48, 2,  7u);
+    mf_confirm_plane3_observe_c(2u, af_frame);
+
+    mf_runtime_host_env.y_plane_ok = 1;
+    mf_runtime_host_env.y_plane_still_valid = 1;
+    mf_runtime_host_env.y_plane.seq = 99u;
+    mf_runtime_host_env.y_plane.y_va = (uint64_t)(uintptr_t)evf_vid_y;
+    mf_runtime_host_env.y_plane.width = 1280u;
+    mf_runtime_host_env.y_plane.height = 720u;
+    mf_runtime_host_env.y_plane.y_stride = 1280u;
+    /* Even with Portrait viewport 960x1280 AND transient cam_pose == 0, raw landscape sampling
+     * MUST hit the sharp edge at (320, 80) instead of flipping 180 deg! */
+    mf_runtime_host_env.cam_pose = 0u;
+    mf_runtime_host_env.now_ms = 17000u;
+    uint32_t sharp_st_lb = 0u;
+    (void)z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st_lb);
+    assert(sharp_st_lb != 0u);
+    assert(z8_mf_confirm_overlay_compose_sharp(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    /* Verify live fill bar actually filled (white pixels in interior x=60..140, y=5..10 of bar) */
+    FxSceneImage shdr;
+    memcpy(&shdr, sbuf, sizeof(shdr));
+    const uint8_t *spix = sbuf + shdr.pixels;
+    int fill_white = 0;
+    for (uint32_t x = 40u; x < 140u; ++x) {
+        uint32_t o = (6u * shdr.width + x) * 4u;
+        if (spix[o] == 255u && spix[o + 1u] == 255u && spix[o + 2u] == 255u && spix[o + 3u] == 255u) {
+            ++fill_white;
+        }
+    }
+    assert(fill_white >= 50);
+    mf_runtime_host_env.y_plane_ok = 0;
 }
 
 int main(void)
 {
-    test_top_row2_sharpness_placement_and_clear_rails();
+    test_unified_sharpness_placement_and_clear_rails();
     test_canon_and_turn_hint_styles_and_ring_linkage();
     test_plane3_box_observer_and_runtime_lifecycle();
     test_plane3_thin_edges_and_wide_area();

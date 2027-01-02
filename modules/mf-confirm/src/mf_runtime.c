@@ -113,6 +113,7 @@ typedef struct {
     int      y_plane_ok;
     Z8Layer0YPlane y_plane;
     int      y_plane_still_valid;
+    uint8_t  face_badge_on;
 } mf_runtime_host_env_t;
 
 extern mf_runtime_host_env_t mf_runtime_host_env;
@@ -1052,8 +1053,13 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
     in.box_h        = bh;
     in.guide_on     = guide_on;
     in.sharp_on     = sharp_on;
-    in.ring_dir     = eff_ring_dir;
-    in.nr_always    = nr_always;
+    in.ring_dir      = eff_ring_dir;
+    in.nr_always     = nr_always;
+#ifdef V71R7_HOST_TEST
+    in.face_badge_on = mf_runtime_host_env.face_badge_on ? 1u : 0u;
+#else
+    in.face_badge_on = z8_lv_face_badge_active() ? 1u : 0u;
+#endif
 
     wk->cached_in = in;
     wk->cached_snap = snap;
@@ -1064,6 +1070,7 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
         mf_hud_input_t gin = in;
         gin.sharp_on = 0u;
         gin.nr_always = 0u;
+        gin.face_badge_on = 0u;
         guide_tok = mf_hud_dirty_hash(&gin, &snap, NULL) | 1u;
     }
 

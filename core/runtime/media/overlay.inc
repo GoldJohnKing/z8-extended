@@ -32,6 +32,7 @@ extern uint32_t z8_sq_effective_orient(void);
 extern uint32_t z8_sq_osd_pose_rot(uint32_t vw, uint32_t vh);
 extern void z8_sq_osd_compose_rotated_rgba(uint32_t sq_status, uint32_t rot_mode, uint8_t *rgba_out);
 extern uint32_t z8_ai_hud_status(void);
+extern void z8_lv_face_badge_set(uint32_t active);
 extern void z8_ai_hud_compose_rgba(uint32_t hud_status, uint32_t rot_mode, uint8_t *rgba_out);
 #if defined(Z8_UI_LVGL) && Z8_UI_LVGL
 extern int z8_face_lvgl_prepare(uint32_t status, uint32_t vw, uint32_t vh, uint16_t rot_deg, uint8_t *out_clear_transp);
@@ -127,6 +128,9 @@ typedef struct {
     uintptr_t aux_backing;
     uint64_t lv_settle_us; /* pure-0x5D7 re-attach settle hysteresis after leaving menu/i-menu */
     _Atomic uint32_t submit_deferred; /* 1 when live_ui_evf_submit skipped while compositor blit busy */
+    _Atomic uint32_t gui_submit_req;  /* 1 when overlay worker wants GuiTask to run 0x403efed8 */
+    _Atomic uint32_t gui_in_wait;     /* 1 while GuiTask is inside live_ui_gui_wait_hook */
+    _Atomic uint64_t gui_wait_last_us;/* cntpct_el0 us timestamp of last GuiTask wait loop visit */
 #ifdef Z8_NO_LIVE_PHOTO
     /* No capture engine. Only the shared time and file observers are needed. */
     uint64_t irq_seq,irq_timestamp,dcf_last_act_us,dcf_open_mask;
@@ -641,13 +645,11 @@ static __attribute__((section(".reserve_slot_a"),noinline,minsize)) int live_ui_
     return ((*(const volatile uint32_t *)pg)>>16u)==0x5D7u;
 }
 /* Guard CPU2 compositor submit (0x403efed8) against stealing Nikon's unlocked
- * screen-capture / transition blit descriptors at 0xA032BBE00/40/80 (+0x10 ptr)
- * and against 0x403F0628 waiting on 0xA032C561C while holding gui_mutex. */
+ * screen-capture / transition blit descriptors at 0xA032BBE00/40/80 (+0x10 ptr). */
 static inline int live_ui_blit_idle(void) {
     return !(*(const volatile uintptr_t *)(uintptr_t)UINT64_C(0xa032bbe10) ||
              *(const volatile uintptr_t *)(uintptr_t)UINT64_C(0xa032bbe50) ||
-             *(const volatile uintptr_t *)(uintptr_t)UINT64_C(0xa032bbe90) ||
-             *(const volatile uint8_t   *)(uintptr_t)UINT64_C(0xa032c561c));
+             *(const volatile uintptr_t *)(uintptr_t)UINT64_C(0xa032bbe90));
 }
 /* Normal exit: retire just this attachment. No full-backing clear. */
 static __attribute__((section(".reserve_slot_a"),noinline,minsize)) void icon32_hide_display(UiState *u,int reflow) {
@@ -769,6 +771,7 @@ static __attribute__((noinline,minsize)) void indicator(UiState *u,uint32_t stat
     int ai_panel=(ai_st!=0u)&&(((ai_st&UINT32_C(0x30000000))!=0u)||
                                ((ai_st&~UINT32_C(0xFF))==UINT32_C(0x48000000))||
                                ((ai_st&~UINT32_C(0x00FFFFFF))==UINT32_C(0x4C000000)));
+    z8_lv_face_badge_set((ai_st!=0u && !ai_panel)?1u:0u);
     if(ai_panel) {
         /* Large AI panels (Inspector/Grid/Enroll Card/Guide/Direct Confirm) take priority. */
         status=ai_st;
@@ -984,27 +987,161 @@ static __attribute__((noinline,minsize)) void indicator(UiState *u,uint32_t stat
         if(++u->icon_fail_streak>=ICON32_HEAL_AFTER){u->icon_heals++;icon32_unlink_stale(u);}
     }
 }
-/* Serialize compositor submit (0x403efed8) under gui_mutex so the overlay worker
- * cannot composite Group 1 while Nikon's GUI thread (0x403f0b80) is mid-clear/redraw
- * of live widgets such as the Video Portrait histogram (0x1f41). Also defers cleanly
- * whenever live_ui_blit_idle() is false (including 0xA032C561C != 0). */
+#define LIVE_GUI_WAKE_BIT UINT32_C(0x10000000) /* Bit 28: unused in GuiWcEv1 (in w19=0xFFBBFFFF) */
+static inline uint64_t live_ui_now_us(void) {
+    uint64_t t=0,f=0;
+    __asm__ volatile("mrs %0,cntpct_el0; mrs %1,cntfrq_el0":"=r"(t),"=r"(f));
+    return f?t/f*1000000u+(t%f)*1000000u/f:0u;
+}
+
+/* Non-blocking GuiWcEv1 poll that strips and clears LIVE_GUI_WAKE_BIT (Bit 28).
+ * Stock 0x403dba70 (twai_flg -> 0x4017b1ec) stores the full unmasked flgptn word,
+ * so Bit 28 would otherwise leak whenever it coincides with a real Nikon event. */
+static inline uint32_t live_ui_poll_real(void *ev1,uint32_t real_mask) {
+    uint32_t v=FN(0x403dba70,uint32_t (*)(void *,uint32_t,uint32_t))(ev1,real_mask,0u);
+    if(v & LIVE_GUI_WAKE_BIT) {
+        FN(0x403dba60,void (*)(void *,uint32_t))(ev1,LIVE_GUI_WAKE_BIT);
+    }
+    return v & ~LIVE_GUI_WAKE_BIT;
+}
+/* Hook on Nikon's Menu/Idle GuiWcEv1 non-blocking poll at 0x403ff520 (w25=0xFFBBFFFF):
+ * mask Bit 28 out of both wait pattern and return value so our wakeup bit never
+ * causes 0x403ff524 (tst w0, w25) to skip setting Bit 30 during view-6 exit. */
+__attribute__((noinline,minsize))
+uint32_t live_ui_gui_poll_mask_hook(void *ev1,uint32_t mask,uint32_t timeout_ms) {
+    uint32_t v=FN(0x403dba70,uint32_t (*)(void *,uint32_t,uint32_t))(ev1,mask & ~LIVE_GUI_WAKE_BIT,timeout_ms);
+    return v & ~LIVE_GUI_WAKE_BIT;
+}
+
+/* Hook on GuiTask's 5 top-of-loop GuiWcEv1 waits (bl 0x403dba70).
+ * Runs deferred overlay compositor submits (0x403efed8) strictly ON GuiTask itself
+ * when ZERO real Nikon GUI events are pending — never mid-row_draw, never between
+ * Surface 0/1, never after an aborted clear, and never stalling gui_mutex. */
+__attribute__((noinline,minsize))
+uint32_t live_ui_gui_wait_hook(void *ev1,uint32_t mask,uint32_t timeout_ms) {
+    UiState *u=ui();
+    if(!u) return FN(0x403dba70,uint32_t (*)(void *,uint32_t,uint32_t))(ev1,mask,timeout_ms);
+    uint32_t real_mask=mask & ~LIVE_GUI_WAKE_BIT;
+    uint32_t cur_timeout=timeout_ms;
+    uint64_t start_us=live_ui_now_us();
+    atomic_store_explicit(&u->gui_wait_last_us,start_us,memory_order_release);
+    atomic_store_explicit(&u->gui_in_wait,1u,memory_order_release);
+    uint32_t ret=0u;
+    uint32_t did_work=0u;
+    for(uint32_t spins=0u;;++spins) {
+        /* 1. Peek real Nikon events first (non-blocking, strips+clears Bit 28). If any
+         *    real event is queued (including an aborted row_draw retry on 0x800011),
+         *    return it immediately without compositing half-drawn Targets 0/1/2. */
+        uint32_t real_now=live_ui_poll_real(ev1,real_mask);
+        if(real_now!=0u) {
+            ret=real_now;
+            break;
+        }
+        /* 2. Zero pending Nikon events and GuiTask is at top of its main loop:
+         *    Targets 0/1/2 are guaranteed complete. Flush any pending overlay submit
+         *    directly on GuiTask with zero gui_mutex held (identical to stock). */
+        if(atomic_exchange_explicit(&u->gui_submit_req,0u,memory_order_acq_rel)) {
+            FN(0x403dba60,void (*)(void *,uint32_t))(ev1,LIVE_GUI_WAKE_BIT);
+            if(live_ui_blit_idle()) {
+                atomic_store_explicit(&u->submit_deferred,0u,memory_order_release);
+                (void)FN(0x403efed8,uint64_t (*)(void *,uint32_t,uint32_t))(
+                    (void *)(uintptr_t)UINT64_C(0x403efe74),3u,7u);
+                if(FN(0x403efe74,uint32_t (*)(void))()!=0u) {
+                    atomic_store_explicit(&u->gui_submit_req,1u,memory_order_release);
+                }
+            } else {
+                /* Re-arm without asserting Bit 28 so GuiTask sleeps cleanly; the worker
+                 * drains submit_deferred once live_ui_blit_idle() clears. */
+                atomic_store_explicit(&u->gui_submit_req,1u,memory_order_release);
+                atomic_store_explicit(&u->submit_deferred,1u,memory_order_release);
+            }
+            did_work=1u;
+            /* Immediately yield back to Nikon if a real event arrived during composite. */
+            real_now=live_ui_poll_real(ev1,real_mask);
+            if(real_now!=0u) {
+                ret=real_now;
+                break;
+            }
+        }
+        /* 3. Always recompute remaining timeout from start_us + 0x403d7350() whenever
+         *    we performed work or looped on a wake (prevents stale wakes from extending
+         *    caller timeout caps such as pb_ui_wait_wrap's 16 ms playback tick). */
+        if(spins>0u || did_work) {
+            uint64_t now_us=live_ui_now_us();
+            atomic_store_explicit(&u->gui_wait_last_us,now_us,memory_order_release);
+            if(timeout_ms!=UINT32_MAX) {
+                uint64_t elapsed_ms=(now_us>=start_us)?(now_us-start_us)/1000u:0u;
+                if(elapsed_ms>=timeout_ms) {
+                    ret=live_ui_poll_real(ev1,real_mask);
+                    break;
+                }
+                uint32_t rem=timeout_ms-(uint32_t)elapsed_ms;
+                uint32_t tbl_rem=FN(0x403d7350,uint32_t (*)(void))();
+                cur_timeout=(tbl_rem<rem)?tbl_rem:rem;
+            } else {
+                cur_timeout=FN(0x403d7350,uint32_t (*)(void))();
+            }
+            if(cur_timeout==0u) {
+                ret=live_ui_poll_real(ev1,real_mask);
+                break;
+            }
+        }
+        /* 4. Sleep in stock 0x403dba70 waiting on real_mask | LIVE_GUI_WAKE_BIT. */
+        uint32_t got=FN(0x403dba70,uint32_t (*)(void *,uint32_t,uint32_t))(ev1,real_mask|LIVE_GUI_WAKE_BIT,cur_timeout);
+        atomic_store_explicit(&u->gui_wait_last_us,live_ui_now_us(),memory_order_release);
+        if(got & LIVE_GUI_WAKE_BIT) {
+            FN(0x403dba60,void (*)(void *,uint32_t))(ev1,LIVE_GUI_WAKE_BIT);
+        }
+        /* Test strictly against real_mask (Bits 18/22 outside w19=0xFFBBFFFF can be
+         * set in the full unmasked flgptn returned on a Bit 28 wakeup). */
+        if((got & real_mask)!=0u) {
+            ret=got & ~LIVE_GUI_WAKE_BIT;
+            break;
+        }
+        if((got & LIVE_GUI_WAKE_BIT) && spins<8u) {
+            continue;
+        }
+        ret=0u;
+        break;
+    }
+    atomic_store_explicit(&u->gui_in_wait,0u,memory_order_release);
+    atomic_store_explicit(&u->gui_wait_last_us,live_ui_now_us(),memory_order_release);
+    return ret;
+}
+
+/* Delegate overlay compositor submits (0x403efed8) to GuiTask via GuiWcEv1 bit 28
+ * whenever GuiTask is active in its top-level loop (always on pure LiveView 0x5D7
+ * once hooked, and for 2 s after the last wait elsewhere), eliminating asynchronous
+ * races with Targets 0/1/2 (clear-then-redraw & row_draw aborts) without ever holding
+ * gui_mutex across 0x403efed8. */
 __attribute__((noinline,minsize))
 uint64_t live_ui_evf_submit(void *progress,uint32_t groups,uint32_t outputs) {
     UiState *u=ui();if(u)atomic_fetch_add_explicit(&u->evf_diag.submits,1u,memory_order_relaxed);
-    icon32_lock();
     if(!live_ui_blit_idle()) {
         if(u)atomic_store_explicit(&u->submit_deferred,1u,memory_order_release);
-        icon32_unlock();
         return 0u;
     }
-    if(u)atomic_store_explicit(&u->submit_deferred,0u,memory_order_release);
-    uint64_t rc=FN(0x403efed8,uint64_t (*)(void *,uint32_t,uint32_t))(progress,groups,outputs);
-    icon32_unlock();
-    return rc;
+    if(u) {
+        atomic_store_explicit(&u->submit_deferred,0u,memory_order_release);
+        if(groups==3u && outputs==7u) {
+            uint64_t now_us=live_ui_now_us();
+            uint64_t last_us=atomic_load_explicit(&u->gui_wait_last_us,memory_order_acquire);
+            int gui_active=atomic_load_explicit(&u->gui_in_wait,memory_order_acquire)!=0u ||
+                           (last_us!=0u && (live_ui_pure_lv_page() ||
+                            (now_us>=last_us && (now_us-last_us)<UINT64_C(2000000))));
+            if(gui_active) {
+                atomic_store_explicit(&u->gui_submit_req,1u,memory_order_release);
+                void *ev1=FN(0x403db984,void *(*)(void))();
+                if(ev1) FN(0x403dba50,void (*)(void *,uint32_t))(ev1,LIVE_GUI_WAKE_BIT);
+                return 0u;
+            }
+        }
+    }
+    return FN(0x403efed8,uint64_t (*)(void *,uint32_t,uint32_t))(progress,groups,outputs);
 }
 
 static void overlay_poll_services(UiState *u) {
-    if(!u->display.attached&&atomic_load_explicit(&u->submit_deferred,memory_order_acquire)&&live_ui_blit_idle()) {
+    if(atomic_load_explicit(&u->submit_deferred,memory_order_acquire)&&live_ui_blit_idle()) {
         const FxNativeDisplayProfile *p=&fx_native_display_profile;
         atomic_store_explicit(&u->submit_deferred,0u,memory_order_release);
         ICON32_VG(p,native_menu_compositor_submit,void (*)(void *,uint32_t,uint32_t))

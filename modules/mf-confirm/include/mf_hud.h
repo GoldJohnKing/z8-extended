@@ -40,6 +40,7 @@ typedef struct {
     uint8_t  sharp_on;
     uint8_t  ring_dir;     /* 0 = Nikon (N), 1 = Reversed (R) */
     uint8_t  nr_always;    /* 0 = Auto, 1 = Always */
+    uint8_t  face_badge_on;/* 1 when 60x60 Face Priority badge is displayed on LiveView */
 } mf_hud_input_t;
 
 typedef struct {

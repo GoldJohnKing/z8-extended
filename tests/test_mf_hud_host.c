@@ -26,6 +26,7 @@ typedef struct {
     int      y_plane_ok;
     Z8Layer0YPlane y_plane;
     int      y_plane_still_valid;
+    uint8_t  face_badge_on;
 } mf_runtime_host_env_t;
 
 mf_runtime_host_env_t mf_runtime_host_env;
@@ -44,7 +45,7 @@ static int sprite_has_rgb(const uint8_t *buf, uint32_t bytes,
 
 static void test_unified_sharpness_placement_and_clear_rails(void)
 {
-    /* LCD logical 720x480: unified Photo+Video upper safe band y=128..144 (267‰), 182x16 */
+    /* LCD logical 720x480: unified Photo+Video right below Row 2 (188‰ -> y=90..106, 182x16) */
     mf_hud_input_t in = {
         .screen_w = 720u, .screen_h = 480u, .is_evf = 0u, .portrait_rot = 0u,
         .box_x = 342u, .box_y = 220u, .box_w = 36u, .box_h = 40u,
@@ -53,33 +54,43 @@ static void test_unified_sharpness_placement_and_clear_rails(void)
     mf_hud_layout_t lay;
     mf_hud_compute_layout(&in, &lay);
     assert(lay.sharp_w == 156u && lay.sharp_h == 14u && lay.sharp_total_w == 182u && lay.sharp_total_h == 16u);
-    assert(lay.sharp_y == 128u && lay.sharp_y + lay.sharp_total_h == 144u);
+    assert(lay.sharp_y == 90u && lay.sharp_y + lay.sharp_total_h == 106u);
     assert(lay.sharp_x == 269u && lay.sharp_x + lay.sharp_total_w == 451u);
 
-    /* LCD physical 1024x682: 267‰ -> y=182..198 */
+    /* LCD physical 1024x682: 188‰ -> y=128..144 */
     in.screen_w = 1024u; in.screen_h = 682u;
     mf_hud_compute_layout(&in, &lay);
-    assert(lay.sharp_y >= 180u && lay.sharp_y + lay.sharp_total_h <= 202u);
+    assert(lay.sharp_y == 128u && lay.sharp_y + lay.sharp_total_h == 144u);
 
-    /* LCD portrait 480x720: unified 300‰ -> y=216..232 (clears Row 5 Timecode 210 & FP 187 & S&Q x<=122) */
+    /* LCD portrait 480x720: 189‰ -> y=136..152 normally (right below Photo/Video Row 3 131) */
     in.screen_w = 480u; in.screen_h = 720u; in.portrait_rot = 1u;
     mf_hud_compute_layout(&in, &lay);
     assert(lay.sharp_w == 156u && lay.sharp_total_w == 182u && lay.sharp_total_h == 16u);
-    assert(lay.sharp_y == 216u && lay.sharp_y + lay.sharp_total_h == 232u);
+    assert(lay.sharp_y == 136u && lay.sharp_y + lay.sharp_total_h == 152u);
     assert(lay.sharp_x == 149u && lay.sharp_x + lay.sharp_total_w == 331u);
 
-    /* EVF landscape 1280x960: unified 184‰ -> y=176..196 (clears Row 2 172 AND Horizon 0x2781 198!) */
+    /* LCD portrait with Face Priority badge active (160..203, 144..187): yields to 298‰ -> y=214..230 */
+    in.face_badge_on = 1u;
+    mf_hud_compute_layout(&in, &lay);
+    assert(lay.sharp_y == 214u && lay.sharp_y + lay.sharp_total_h == 230u);
+    /* LCD physical portrait 682x1024 with Face Priority (227..287, 204..264): 298‰ -> y=305..321 */
+    in.screen_w = 682u; in.screen_h = 1024u;
+    mf_hud_compute_layout(&in, &lay);
+    assert(lay.sharp_y == 305u && lay.sharp_y + lay.sharp_total_h == 321u);
+    in.face_badge_on = 0u;
+
+    /* EVF landscape 1280x960: unified 113‰ -> y=108..128 (right below Std EVF Row 2 100 & clears Horizon 198) */
     in.screen_w = 1280u; in.screen_h = 960u; in.is_evf = 1u; in.portrait_rot = 0u;
     mf_hud_compute_layout(&in, &lay);
     assert(lay.sharp_w == 210u && lay.sharp_h == 18u && lay.sharp_total_w == 240u && lay.sharp_total_h == 20u);
-    assert(lay.sharp_y == 176u && lay.sharp_y + lay.sharp_total_h == 196u);
+    assert(lay.sharp_y == 108u && lay.sharp_y + lay.sharp_total_h == 128u);
     assert(lay.sharp_x == 520u && lay.sharp_x + lay.sharp_total_w == 760u);
 
-    /* EVF portrait 960x1280: auto-detects EVF via vh >= 1200, unified 257‰ -> y=328..348 (clears 320 & 400) */
+    /* EVF portrait 960x1280: auto-detects EVF via vh >= 1200, unified 122‰ -> y=156..176 (below Row 3 148) */
     in.screen_w = 960u; in.screen_h = 1280u; in.is_evf = 0u; in.portrait_rot = 2u;
     mf_hud_compute_layout(&in, &lay);
     assert(lay.sharp_w == 210u && lay.sharp_total_w == 240u && lay.sharp_total_h == 20u);
-    assert(lay.sharp_y == 328u && lay.sharp_y + lay.sharp_total_h == 348u);
+    assert(lay.sharp_y == 156u && lay.sharp_y + lay.sharp_total_h == 176u);
     assert(lay.sharp_x == 360u && lay.sharp_x + lay.sharp_total_w == 600u);
 }
 
@@ -291,7 +302,7 @@ static void test_plane3_box_observer_and_runtime_lifecycle(void)
 
     /* Verify stock Focus-Distance-style sharpness bar pixels */
     assert(z8_mf_confirm_overlay_compose_sharp(1024u, 682u, sbuf, sizeof(sbuf), r, &bytes) == 1);
-    assert(r[1] >= 180u && r[1] + r[3] <= 202u); /* Bottom-center below stock distance bar */
+    assert(r[1] == 128u && r[1] + r[3] == 144u); /* Upper-center right below Row 2 (1024x682 @ 188‰) */
     assert(sprite_has_rgb(sbuf, bytes, 0xFFu, 0xFFu, 0xFFu, 255) == 1);
     assert(sprite_has_rgb(sbuf, bytes, 0x00u, 0x00u, 0x00u, 255) == 1);
     assert(sprite_has_rgb(sbuf, bytes, 0x54u, 0xDEu, 0xDCu, 1) == 0);

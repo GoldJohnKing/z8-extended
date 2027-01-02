@@ -1023,12 +1023,13 @@ void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
     uint16_t sh = in->screen_h ? in->screen_h : 682u;
     uint8_t is_evf = effective_evf(in, sw, sh);
 
-    /* Unified Photo+Video upper-safe-area Sharpness Indicator audited against all
-     * 8 Nikon Z8 C3.11 + Portrait Video layout tables plus LIVE, S&Q, Face Priority:
-     *  - LCD Landscape (720x480): 182x16 @ y=267‰ (128..144), 0 overlap in standard LV
-     *  - LCD Portrait  (480x720): 182x16 @ y=300‰ (216..232), 0 overlap in all modes
-     *  - EVF Landscape (1280x960): 240x20 @ y=184‰ (176..196), 0 overlap incl. Horizon
-     *  - EVF Portrait  (960x1280): 240x20 @ y=257‰ (328..348), 0 overlap in all modes */
+    /* Unified Photo+Video Sharpness Indicator tucked directly beneath the always-visible
+     * top status rows:
+     *  - LCD Landscape (720x480):  182x16 @ y=188‰ (90..106),  clears Photo/Video R1-R2 (<=86) & Horizon (>=120)
+     *  - LCD Portrait  (480x720):  182x16 @ y=189‰ (136..152) normally (below R1-R3 <=131);
+     *                              yields to y=298‰ (214..230) when Face Priority badge (160..203, 144..187) is active
+     *  - EVF Landscape (1280x960): 240x20 @ y=113‰ (108..128), clears Std EVF R1-R2 (<=100) & Horizon (>=198)
+     *  - EVF Portrait  (960x1280): 240x20 @ y=122‰ (156..176), clears Std EVF R1-R3 (<=148) & Face/S&Q/Horizon */
     uint16_t bar_w  = is_evf ? 210u : 156u;
     uint16_t bar_h  = is_evf ? 18u  : 14u;
     uint16_t nr_w   = is_evf ? 22u  : 20u;
@@ -1054,9 +1055,12 @@ void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
 
     uint32_t y_permille;
     if (sw >= sh) {
-        y_permille = is_evf ? 184u : 267u; /* EVF 176/960, LCD 128/480 (182/682) */
+        y_permille = is_evf ? 113u : 188u; /* EVF 108/960, LCD 90/480 (128/682) */
+    } else if (is_evf) {
+        y_permille = 122u; /* EVF Portrait 156/1280 */
     } else {
-        y_permille = is_evf ? 257u : 300u; /* EVF 328/1280, LCD 216/720 (307/1024) */
+        /* LCD Portrait: 136/720 normally; yield to 214/720 when Face Priority badge is active */
+        y_permille = in->face_badge_on ? 298u : 189u;
     }
     int32_t sharp_y = (int32_t)(((uint32_t)sh * y_permille) / 1000u);
 
@@ -1141,6 +1145,7 @@ uint32_t mf_hud_dirty_hash(const mf_hud_input_t *in,
         h = (h ^ in->sharp_on) * 16777619u;
         h = (h ^ in->ring_dir) * 16777619u;
         h = (h ^ in->nr_always) * 16777619u;
+        h = (h ^ in->face_badge_on) * 16777619u;
     }
     if (snap) {
         uint8_t dir = snap->valid ? (uint8_t)snap->dir : (uint8_t)MF_GUIDE_DIR_NONE;

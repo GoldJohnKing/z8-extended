@@ -588,6 +588,9 @@ static __attribute__((noinline,minsize)) void icon32_compose_ext_layer(
         if(!L->buf) {
             L->buf=FN(0x40d2c408,void *(*)(uint32_t,uint32_t))(cap,0u);
             L->buf_cap=L->buf?cap:0u;
+            if(L->buf) {
+                for(uint32_t zi=0u;zi<sizeof(FxSceneImage);++zi) L->buf[zi]=0u;
+            }
         }
         if(L->buf && compose_fn(vw,vh,L->buf,L->buf_cap,r,&bytes) &&
            r[2]>0u && r[3]>0u &&

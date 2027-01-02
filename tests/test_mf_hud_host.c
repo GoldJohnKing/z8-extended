@@ -430,12 +430,91 @@ static void test_plane3_thin_edges_and_wide_area(void)
     }
 }
 
+static void test_fast_move_coalesce_and_guide_sprite_cache(void)
+{
+    memset(&mf_runtime_host_env, 0, sizeof(mf_runtime_host_env));
+    mf_runtime_host_env.system_ready = 1u;
+    mf_runtime_host_env.now_ms = 5000u;
+    mf_runtime_host_env.mf_mode = 0u;
+    mf_runtime_host_env.defocus_signed = Z8_MF_DEFOCUS_INVALID;
+    mf_runtime_host_env.thresh = 100;
+
+    uint8_t cfg[5] = { 1u, MF_GUIDE_STYLE_CANON, 1u, 0u, 0u };
+    mf_confirm_apply(cfg);
+
+    uint8_t recs[4 * 16];
+    uint8_t af_frame[0x40];
+    memset(af_frame, 0, sizeof(af_frame));
+    *(uint32_t *)(af_frame + 0x00) = 1u;
+    *(int16_t  *)(af_frame + 0x0C) = 1024;
+    *(int16_t  *)(af_frame + 0x0E) = 682;
+    uintptr_t arr_ptr = (uintptr_t)recs;
+    memcpy(af_frame + 0x18, &arr_ptr, sizeof(arr_ptr));
+    *(uint16_t *)(af_frame + 0x20) = 4u;
+
+    /* Initial interior box at (400, 300, 36, 40) */
+    put_p3_rec(recs + 0 * 16, 400, 300, 36, 2, 2u);
+    put_p3_rec(recs + 1 * 16, 400, 300, 2, 40, 2u);
+    put_p3_rec(recs + 2 * 16, 434, 300, 2, 40, 2u);
+    put_p3_rec(recs + 3 * 16, 400, 338, 36, 2, 2u);
+    mf_confirm_plane3_observe_c(1u, af_frame);
+
+    uint32_t sharp_st = 0u;
+    uint32_t tok0 = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    assert(tok0 != 0u);
+
+    static uint8_t sbuf[262144];
+    memset(sbuf, 0, sizeof(FxSceneImage));
+    uint16_t r0[4], r1[4];
+    uint32_t bytes0 = 0u, bytes1 = 0u;
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r0, &bytes0) == 1);
+
+    /* Move box at +5 ms (< 8 ms coalesce cap): must stay coalesced */
+    put_p3_rec(recs + 0 * 16, 540, 300, 36, 2, 2u);
+    put_p3_rec(recs + 1 * 16, 540, 300, 2, 40, 2u);
+    put_p3_rec(recs + 2 * 16, 574, 300, 2, 40, 2u);
+    put_p3_rec(recs + 3 * 16, 540, 338, 36, 2, 2u);
+    mf_confirm_plane3_observe_c(1u, af_frame);
+    mf_runtime_host_env.now_ms = 5005u;
+    uint32_t tok_coalesced = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    assert(tok_coalesced == tok0);
+
+    /* At +9 ms (>= 8 ms, still well below 33 ms): MUST update immediately! */
+    mf_runtime_host_env.now_ms = 5009u;
+    uint32_t tok_fast = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    assert(tok_fast != 0u && tok_fast != tok0);
+
+    /* Inject a harmless sentinel byte in a transparent corner pixel (0,0) of sbuf:
+     * on interior cache hit, compose_guide skips re-rasterization and preserves sbuf,
+     * while updating out_rect to the moved box center! */
+    sbuf[sizeof(FxSceneImage) + 0u] = 0xA5u;
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r1, &bytes1) == 1);
+    assert(bytes1 == bytes0);
+    assert(r1[0] > r0[0] + 80u); /* moved right ~98 px in 720x480 space */
+    assert(sbuf[sizeof(FxSceneImage) + 0u] == 0xA5u); /* verified zero-copy cache hit */
+
+    /* Switching style (Canon -> Turn Hint) MUST miss cache and overwrite sbuf cleanly */
+    cfg[1] = MF_GUIDE_STYLE_TURN_HINT;
+    mf_confirm_apply(cfg);
+    mf_runtime_host_env.now_ms = 5050u;
+    assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r1, &bytes1) == 1);
+    assert(sbuf[sizeof(FxSceneImage) + 0u] == 0u); /* cache missed and re-rasterized */
+
+    /* Freshly zeroed header (simulating reallocated L->buf) MUST miss cache and re-render */
+    sbuf[sizeof(FxSceneImage) + 0u] = 0x5Au;
+    memset(sbuf, 0, sizeof(FxSceneImage));
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r1, &bytes1) == 1);
+    assert(sbuf[sizeof(FxSceneImage) + 0u] == 0u);
+}
+
 int main(void)
 {
     test_bottom_sharpness_placement_and_clear_top();
     test_canon_and_turn_hint_styles_and_ring_linkage();
     test_plane3_box_observer_and_runtime_lifecycle();
     test_plane3_thin_edges_and_wide_area();
+    test_fast_move_coalesce_and_guide_sprite_cache();
     test_hud_stock_hif_font_raster();
     printf("PASS: test_mf_hud_host\n");
     return 0;

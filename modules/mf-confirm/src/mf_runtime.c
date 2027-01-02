@@ -15,7 +15,8 @@
 #include "z8_features.h"
 #endif
 
-#define MF_HUD_THROTTLE_MS 33u
+#define MF_HUD_THROTTLE_MS      33u /* <= 30 Hz steady-state & Layer 0 sharpness sampling */
+#define MF_HUD_MOVE_COALESCE_MS  8u /* <= 120 Hz coalesce cap for live Plane-3 box moves  */
 
 /* Lock-free 2-slot Plane-3 AF box observer (slot 0 = LCD, slot 1 = EVF). */
 typedef struct {
@@ -47,11 +48,15 @@ static mf_meter_state_t    mf_meter;
 static mf_hud_input_t      mf_cached_in;
 static mf_guide_snapshot_t mf_cached_snap;
 static uint32_t            mf_last_poll_ms;
+static uint32_t            mf_last_move_ms;
+static uint32_t            mf_last_sharp_ms;
+static uint32_t            mf_last_p3_seq[2];
 static uint32_t            mf_last_guide_tok;
 static uint32_t            mf_last_sharp_tok;
 static uint16_t            mf_last_vw;
 static uint16_t            mf_last_vh;
 static uint8_t             mf_has_poll;
+static uint8_t             mf_has_sharp_sample;
 
 #ifdef V71R7_HOST_TEST
 typedef struct {
@@ -385,9 +390,13 @@ static void mf_reset_worker_cache(void)
 {
     mf_signal_reset(&mf_filter);
     mf_meter_reset(&mf_meter);
+    mf_hud_invalidate_guide_cache();
     mf_last_guide_tok = 0u;
     mf_last_sharp_tok = 0u;
     mf_has_poll = 0u;
+    mf_has_sharp_sample = 0u;
+    mf_last_p3_seq[0] = 0u;
+    mf_last_p3_seq[1] = 0u;
     /* Keep mf_plane3_slots strictly single-writer (Plane-3 hook only). */
 }
 
@@ -445,14 +454,32 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
         return 0u;
     }
 
-    /* Throttle hardware reads & Y-plane sampling to <= 30 Hz unless viewport changed. */
-    if (mf_has_poll &&
-        mf_last_vw == (uint16_t)vw && mf_last_vh == (uint16_t)vh &&
-        (uint32_t)(now_ms - mf_last_poll_ms) < MF_HUD_THROTTLE_MS) {
-        if (out_sharp_status) *out_sharp_status = mf_last_sharp_tok;
-        return mf_last_guide_tok;
+    /* Fast-path live Plane-3 box moves with an 8 ms (~120 Hz) coalesce cap while
+     * keeping steady-state polling and Layer 0 sharpness sampling <= 30 Hz (33 ms). */
+    uint32_t p3_seq0 = __atomic_load_n(&mf_plane3_slots[0].seq, __ATOMIC_ACQUIRE);
+    uint32_t p3_seq1 = __atomic_load_n(&mf_plane3_slots[1].seq, __ATOMIC_ACQUIRE);
+    int p3_moved = (((p3_seq0 & 1u) == 0u && p3_seq0 != mf_last_p3_seq[0]) ||
+                    ((p3_seq1 & 1u) == 0u && p3_seq1 != mf_last_p3_seq[1])) ? 1 : 0;
+
+    if (mf_has_poll && mf_last_vw == (uint16_t)vw && mf_last_vh == (uint16_t)vh) {
+        uint32_t dt_poll = (uint32_t)(now_ms - mf_last_poll_ms);
+        uint32_t dt_move = (uint32_t)(now_ms - mf_last_move_ms);
+        if (p3_moved) {
+            if (dt_move < MF_HUD_MOVE_COALESCE_MS) {
+                if (out_sharp_status) *out_sharp_status = mf_last_sharp_tok;
+                return mf_last_guide_tok;
+            }
+        } else if (dt_poll < MF_HUD_THROTTLE_MS) {
+            if (out_sharp_status) *out_sharp_status = mf_last_sharp_tok;
+            return mf_last_guide_tok;
+        }
     }
-    mf_last_poll_ms = now_ms;
+    if ((p3_seq0 & 1u) == 0u) mf_last_p3_seq[0] = p3_seq0;
+    if ((p3_seq1 & 1u) == 0u) mf_last_p3_seq[1] = p3_seq1;
+    mf_last_move_ms = now_ms;
+    if (!p3_moved || !mf_has_poll || (uint32_t)(now_ms - mf_last_poll_ms) >= MF_HUD_THROTTLE_MS) {
+        mf_last_poll_ms = now_ms;
+    }
     mf_last_vw = (uint16_t)vw;
     mf_last_vh = (uint16_t)vh;
     mf_has_poll = 1u;
@@ -482,8 +509,11 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
     uint16_t bx = 0u, by = 0u, bw = 0u, bh = 0u;
     mf_resolve_focus_box((uint16_t)vw, (uint16_t)vh, cam_pose, &bx, &by, &bw, &bh);
 
-    if (sharp_on || (guide_on && defocus == Z8_MF_DEFOCUS_INVALID)) {
+    if ((sharp_on || (guide_on && defocus == Z8_MF_DEFOCUS_INVALID)) &&
+        (!mf_has_sharp_sample || (uint32_t)(now_ms - mf_last_sharp_ms) >= MF_HUD_THROTTLE_MS)) {
         mf_sample_l0_y_plane(bx, by, bw, bh, (uint16_t)vw, (uint16_t)vh, now_ms);
+        mf_last_sharp_ms = now_ms;
+        mf_has_sharp_sample = 1u;
     }
 
     mf_guide_snapshot_t snap;

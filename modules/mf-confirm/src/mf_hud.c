@@ -58,6 +58,29 @@ typedef struct {
 
 static mf_hif_scratch_t mf_hif_scratch;
 
+/* Zero-copy sprite bitmap cache for interior focus-box moves (all zero-initialized in .bss). */
+typedef struct {
+    const uint8_t *buf;
+    uint16_t gw;
+    uint16_t gh;
+    int16_t  lcx;
+    int16_t  lcy;
+    uint8_t  style;
+    uint8_t  is_evf;
+    uint8_t  dir;
+    uint8_t  spread;
+    uint8_t  ring_dir;
+    uint8_t  valid;
+    uint8_t  pad[2];
+} mf_guide_cache_t;
+
+static mf_guide_cache_t mf_guide_cache;
+
+void mf_hud_invalidate_guide_cache(void)
+{
+    mf_guide_cache.valid = 0u;
+}
+
 void mf_hud_set_stock_font_blob(const uint8_t *blob, uint32_t size)
 {
     mf_font_override.blob = blob;
@@ -1039,21 +1062,53 @@ int mf_hud_compose_guide_sprite(const mf_hud_input_t *in,
     uint32_t pix_off = align4((uint32_t)sizeof(FxSceneImage));
     if (pix_off + img_bytes > cap) return 0;
 
-    FxSceneImage hdr = {
-        .width = gw, .height = gh, .stride = stride,
-        .format = FX_SCENE_RGBA8, .pixels = pix_off, .reserved = 0u
-    };
-    const uint8_t *hb = (const uint8_t *)&hdr;
-    for (uint32_t i = 0u; i < (uint32_t)sizeof(hdr); ++i) buf[i] = hb[i];
-
-    uint8_t *pix = buf + pix_off;
-    for (uint32_t i = 0u; i < img_bytes; ++i) pix[i] = 0u;
-
     int32_t lcx = cx - (int32_t)gx;
     int32_t lcy = cy - (int32_t)gy;
 
     uint8_t dir = (snap && snap->valid) ? snap->dir : MF_GUIDE_DIR_NONE;
     uint8_t spread = (snap && snap->valid) ? snap->spread_q8 : 230u;
+
+    FxSceneImage hdr = {
+        .width = gw, .height = gh, .stride = stride,
+        .format = FX_SCENE_RGBA8, .pixels = pix_off, .reserved = 0u
+    };
+    const uint8_t *hb = (const uint8_t *)&hdr;
+
+    /* Fast path: when only focus-box screen coordinates moved (interior move, same
+     * style/direction/spread/local center) and buf still carries our valid header,
+     * reuse the cached RGBA8 bitmap with zero pixel re-rasterization. */
+    if (mf_guide_cache.valid &&
+        mf_guide_cache.buf == buf &&
+        mf_guide_cache.gw == gw16 &&
+        mf_guide_cache.gh == gh16 &&
+        mf_guide_cache.lcx == (int16_t)lcx &&
+        mf_guide_cache.lcy == (int16_t)lcy &&
+        mf_guide_cache.style == in->guide_on &&
+        mf_guide_cache.is_evf == is_evf &&
+        mf_guide_cache.dir == dir &&
+        mf_guide_cache.spread == spread &&
+        (in->guide_on == MF_GUIDE_STYLE_CANON || mf_guide_cache.ring_dir == in->ring_dir)) {
+        int hdr_ok = 1;
+        for (uint32_t i = 0u; i < (uint32_t)sizeof(hdr); ++i) {
+            if (buf[i] != hb[i]) {
+                hdr_ok = 0;
+                break;
+            }
+        }
+        if (hdr_ok) {
+            out_rect[0] = gx;
+            out_rect[1] = gy;
+            out_rect[2] = gw16;
+            out_rect[3] = gh16;
+            *out_bytes = pix_off + img_bytes;
+            return 1;
+        }
+    }
+
+    for (uint32_t i = 0u; i < (uint32_t)sizeof(hdr); ++i) buf[i] = hb[i];
+
+    uint8_t *pix = buf + pix_off;
+    for (uint32_t i = 0u; i < img_bytes; ++i) pix[i] = 0u;
 
     if (in->guide_on == MF_GUIDE_STYLE_CANON) {
         /* Mode 1: Authentic Canon EOS R radial-orbit 3-pointer guide (L/R = 0.242).
@@ -1158,6 +1213,18 @@ int mf_hud_compose_guide_sprite(const mf_hud_input_t *in,
                                right_rgb, 2);
         }
     }
+
+    mf_guide_cache.buf      = buf;
+    mf_guide_cache.gw       = gw16;
+    mf_guide_cache.gh       = gh16;
+    mf_guide_cache.lcx      = (int16_t)lcx;
+    mf_guide_cache.lcy      = (int16_t)lcy;
+    mf_guide_cache.style    = in->guide_on;
+    mf_guide_cache.is_evf   = is_evf;
+    mf_guide_cache.dir      = dir;
+    mf_guide_cache.spread   = spread;
+    mf_guide_cache.ring_dir = in->ring_dir;
+    mf_guide_cache.valid    = 1u;
 
     out_rect[0] = gx;
     out_rect[1] = gy;

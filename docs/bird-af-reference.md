@@ -818,7 +818,6 @@ Calls of the stock firmware go through the module, each at the one place where i
 
 `modules/bird-af/bird_packet.c`
 
-- `z8_bird_af_shown`: the target holds a bird that is in sight, for the report from dynamic-area AF.
 - `z8_bird_af_packet`: The stock firmware makes its own subject out of the parts that bird_hits hands it, some looks late. Here it gets the places of now.
 - `at`: an animal has its body where people have the head.
 
@@ -866,8 +865,7 @@ Above `cv_mode` `0x212`, in video and in C15, C30, C60 and C120, the camera has 
 
 - `bird_flight_speed`: Whether the shutter time that the camera is about to use has reached the one that the photographer has chosen, thirds of a stop from 1/500 s, or always, or never. Never with Time or Bulb (`open_by_hand`): the time that is set there counts for nothing. No other place holds a limit.
 - `bird_allowed`, `bird_switch`: The module is switched on and no `SAFE.FLAG` lies on the card; a switch of the page is on. The limiter and 120 on the screen start off (`Z8_BIRD_OFF_AT_FIRST`); single-point and dynamic-area subject detection are managed by `modules/subject-af/`.
-- `obey_areas`: Whether the camera recognizes subjects in dynamic-area and single-point AF. It works that out once, from the settings, and keeps the answer until one of them changes; so it hears of every change of ours as of one of the subject setting. `areas` in the anchor: 1 while the module leads, and the bit of each of the two areas whose switch is on (2 single-point, 4 dynamic-area), else 0, and then every place in `bird_areas.S` gives the stock result.
-- `z8_bird_areas_…`: One for each list of areas with a kind of subject, named by its place; the list is a word with a bit for each area, and gets those of dynamic-area and single-point AF, at three places that of dynamic-area AF alone.
+- `obey_areas`: Updates `areas` in the anchor to `BIRDS_LEAD` (1) while the module leads (else 0) and notifies `PHOTO_SUBJECT` on transitions so `z8_bird_resting_rate` switches the monitor resting refresh rate between 30 and 60 fps immediately. Generic per-AF-area subject detection hooks live in `modules/subject-af/`.
 - `limits`, `z8_bird_limiter_there` (`0x4044C60C`, `0x40F3EDAC`, `0x40FD1218`): The camera has a focus limiter for this lens: its own answer, or ours for a lens on the FTZ.
 - `obey_limits`: Hands the switch, and the distances of the stock settings `0x7B01` and `0x7B02`, to the focus.
 - `own_limits`, `z8_bird_limits_lens` (`0x40FD1228`): The camera keeps the number of the lens with its limits (`0x7B00`, 16 bits), and at mounting `0x40FD11EC` puts the set of another number aside. An F lens can have the number 0, and a set with 0 is taken for none: it would stay, and its steps would hold for the next Z lens. So a lens on the FTZ gets the number that it reports itself, else that of the setting `0x04002D18`, else `F_LENS` 65535, which no lens has; a set without a number gets it as soon as it is saved, and a set of another lens is put aside whenever it is found. Only the distances of a set with this number count.

@@ -81,7 +81,7 @@ void z8_subject_af_apply(const uint8_t *values)
         word = 0u;
         __atomic_store_n(&z8_subject_af_state, 0u, __ATOMIC_SEQ_CST);
         __atomic_store_n(&g_prev_state, 0u, __ATOMIC_RELEASE);
-        __atomic_store_n(&g_refresh_pending, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_refresh_pending, 1u, __ATOMIC_RELEASE);
         return;
     }
     if (word != __atomic_load_n(&g_prev_state, __ATOMIC_ACQUIRE)) {
@@ -187,4 +187,24 @@ uint32_t z8_subject_af_photo_areas(void)
             areas |= Z8_SUBJECT_AF_AREA_DYNAMIC;
     }
     return areas;
+}
+
+uint32_t z8_subject_af_area_blocked(uint32_t is_video, uint32_t area)
+{
+    uint32_t state = __atomic_load_n(&z8_subject_af_state, __ATOMIC_ACQUIRE);
+    if (!(state & (1u << SAF_STATE_ACTIVE_BIT)))
+        return 0u;
+    uint32_t mask = (state >> (is_video ? SAF_STATE_VIDEO_SHIFT : SAF_STATE_PHOTO_SHIFT)) & SAF_DOMAIN_MASK;
+    uint32_t bit = 0u;
+    switch (area) {
+    case 3u:  bit = SAF_BIT_WIDE_S; break;
+    case 4u:  bit = SAF_BIT_WIDE_L; break;
+    case 5u:  bit = is_video ? 0u : SAF_BIT_3D; break;
+    case 6u:  bit = SAF_BIT_AUTO;   break;
+    case 11u: bit = is_video ? SAF_BIT_TRACK : 0u; break;
+    case 12u: bit = SAF_BIT_C1;     break;
+    case 13u: bit = SAF_BIT_C2;     break;
+    default:  return 0u;
+    }
+    return (bit && !(mask & bit)) ? 1u : 0u;
 }

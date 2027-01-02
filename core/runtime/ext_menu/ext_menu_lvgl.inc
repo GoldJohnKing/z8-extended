@@ -1782,6 +1782,11 @@ static void render_view(ExtUiCtx *u, uint8_t *page, int relayout, int restore_ro
     uint32_t lang = ROM_LANGUAGE();
     u->help_empty = !snap.fp_person_count;
     u->help_safe = snap.safe_bypass ? (snap.bypass_reason == Z8_NF_BYPASS_SAFE_FLAG ? 2u : 1u) : 0u;
+    if (snap.safe_bypass && u->view != VIEW_ROOT && u->view != VIEW_DIAG) {
+        u->view = VIEW_ROOT;
+        u->feature_sub = 0u;
+        relayout = 1;
+    }
     const Z8UiPage *table = z8ui_page(u->view);
     uint32_t h = 0u;
 #if EXT_USE_Z8UI

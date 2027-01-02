@@ -68,6 +68,17 @@ ENTRY \name
 END \name
 .endm
 
+/* Checks live Photo Dynamic S/M/L size (0..2) against photo_mask bits [3:1].
+ * Preserves \wsize for callers that branch on 0=S / 1=M / 2=L. Clobbers NZCV. */
+.macro TEST_LIVE_DYN_BIT wstate, wsize, xsize, fail
+    LOAD_DRAM32 \wsize, \xsize, SAF_DYN_SIZE_VA
+    cmp     \wsize, #2
+    b.hi    \fail
+    lsr     \wstate, \wstate, #1
+    lsr     \wstate, \wstate, \wsize
+    tbz     \wstate, #0, \fail
+.endm
+
 .macro LOAD_STATE wreg, xtmp
     movz    \xtmp, #:abs_g0_nc:z8_subject_af_state
     movk    \xtmp, #:abs_g1_nc:z8_subject_af_state
@@ -139,7 +150,7 @@ END z8_saf_areas_\at
  * Live inputs: w0 (AF area 0..13), w10 (user subject type), w24 (0=Photo, 1=Video),
  *              x20 (0xA03B98570), x26 (0xA03B9915C), [sp, #0xa4], w13.
  * Scratch:     w8, w9, w11, w12, x16. Output: w11 -> 0x40F18DFC.
- * Fixes Dynamic custom-button size boundary check (cmp w12, #3 -> cmp w12, #2).
+ * Fixes Dynamic custom-button size boundary check (cmp w12, #4 -> cmp w12, #3).
  * Pinpoint (w0 == 0) always outputs w11 = 0.
  * -------------------------------------------------------------------------- */
 ENTRY z8_saf_effective_gate
@@ -262,13 +273,7 @@ ENTRY z8_saf_producer_gate
     cbnz    w17, .Lprod_stock_nz
     LOAD_STATE w16, x16
     tbz     w16, #SAF_PHOTO_DYN_BIT, .Lprod_stock_nz
-    LOAD_DRAM32 w17, x17, SAF_DYN_SIZE_VA
-    cmp     w17, #2
-    b.hi    .Lprod_stock_nz
-    and     w16, w16, #0x00E
-    lsr     w16, w16, #1
-    lsr     w16, w16, w17
-    tbz     w16, #0, .Lprod_stock_nz
+    TEST_LIVE_DYN_BIT w16, w17, x17, .Lprod_stock_nz
     GOTO    0x40E23A5C
 
 .Lprod_stock_zero:
@@ -291,13 +296,7 @@ ENTRY z8_saf_f02_box_size
     cbnz    w17, .Lf02_stock
     LOAD_STATE w16, x16
     tbz     w16, #SAF_PHOTO_DYN_BIT, .Lf02_stock
-    LOAD_DRAM32 w17, x17, SAF_DYN_SIZE_VA
-    cmp     w17, #2
-    b.hi    .Lf02_stock
-    and     w16, w16, #0x00E
-    lsr     w16, w16, #1
-    lsr     w16, w16, w17
-    tbz     w16, #0, .Lf02_stock
+    TEST_LIVE_DYN_BIT w16, w17, x17, .Lf02_stock
 
     cbz     w17, .Lf02_dyn_s
     and     w10, w9, #0xffff
@@ -349,13 +348,7 @@ END z8_saf_report_single
 ENTRY z8_saf_report_dynamic
     LOAD_STATE w16, x16
     tbz     w16, #SAF_PHOTO_DYN_BIT, 1f
-    LOAD_DRAM32 w8, x8, SAF_DYN_SIZE_VA
-    cmp     w8, #2
-    b.hi    1f
-    and     w16, w16, #0x00E
-    lsr     w16, w16, #1
-    lsr     w16, w16, w8
-    tbz     w16, #0, 1f
+    TEST_LIVE_DYN_BIT w16, w8, x8, 1f
     GOTO    0x40E2F7D0
 1:  GOTO    0x40E2F7E4
 END z8_saf_report_dynamic
@@ -376,7 +369,6 @@ ENTRY z8_saf_shown_dynamic
     sub     w16, w11, #2
     cbnz    w16, .Lsdyn_off
 .Lsdyn_ok:
-    and     w10, w10, #0x00E
     lsr     w10, w10, #1
     lsr     w10, w10, w11
     and     w10, w10, #1
@@ -439,13 +431,7 @@ ENTRY z8_saf_frame_dynamic
     tbz     w16, #SAF_PHOTO_DYN_BIT, 1f
     ldr     w8, [x20, #R_SUBJECTS]
     cbz     w8, 1f
-    LOAD_DRAM32 w8, x8, SAF_DYN_SIZE_VA
-    cmp     w8, #2
-    b.hi    1f
-    and     w16, w16, #0x00E
-    lsr     w16, w16, #1
-    lsr     w16, w16, w8
-    tbz     w16, #0, 1f
+    TEST_LIVE_DYN_BIT w16, w8, x8, 1f
     ldr     w23, [x20, #R_STYLE]
     /* Match stock Wide/Single primary subject-box color (0x40386398..0x403863B8):
      * style = *(u32 *)(0x42AC0508 + fs * 0xA8 + 0x88) where fs = *(u32 *)0xA0282B610.
@@ -487,7 +473,6 @@ ENTRY z8_saf_frame_size
     b.hs    1f
     LOAD_STATE w16, x16
     tbz     w16, #SAF_PHOTO_DYN_BIT, 1f
-    and     w16, w16, #0x00E
     lsr     w16, w16, #1
     lsr     w16, w16, w8
     tbz     w16, #0, 1f

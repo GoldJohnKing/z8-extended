@@ -209,8 +209,40 @@ static void test_apply_tick_and_exports(void)
     z8_subject_af_apply(v);
     assert(z8_subject_af_state == 0u);
     assert(g_prev_state == 0u);
-    assert(g_refresh_pending == 0u);
+    assert(g_refresh_pending == 1u);
     assert(z8_subject_af_photo_areas() == 0u);
+    assert(z8_subject_af_area_blocked(0u, 3u) == 0u);
+    assert(z8_subject_af_area_blocked(1u, 3u) == 0u);
+
+    /* Area blocking export: only blocks stock-enabled areas explicitly turned OFF. */
+    g_host_sys_state = Z8_SYSTEM_READY;
+    memset(v, 0, sizeof(v));
+    v[SAF_VAL_ENABLE] = 1u;
+    v[SAF_VAL_PHOTO_WIDE_S] = 1u;  /* disable Photo Wide-S */
+    v[SAF_VAL_PHOTO_3D] = 1u;      /* disable Photo 3D */
+    v[SAF_VAL_VIDEO_TRACK] = 1u;   /* disable Video Subject-tracking */
+    v[SAF_VAL_VIDEO_AUTO] = 1u;    /* disable Video Auto */
+    z8_subject_af_apply(v);
+    assert(z8_subject_af_area_blocked(0u, 3u) == 1u);   /* Photo Wide-S blocked */
+    assert(z8_subject_af_area_blocked(0u, 4u) == 0u);   /* Photo Wide-L allowed */
+    assert(z8_subject_af_area_blocked(0u, 5u) == 1u);   /* Photo 3D blocked */
+    assert(z8_subject_af_area_blocked(0u, 6u) == 0u);   /* Photo Auto allowed */
+    assert(z8_subject_af_area_blocked(0u, 11u) == 0u);  /* Video-only enum ignored in Photo */
+    assert(z8_subject_af_area_blocked(0u, 12u) == 0u);  /* Photo C1 allowed */
+    assert(z8_subject_af_area_blocked(0u, 13u) == 0u);  /* Photo C2 allowed */
+    assert(z8_subject_af_area_blocked(0u, 0u) == 0u);   /* Pinpoint never blocked */
+    assert(z8_subject_af_area_blocked(0u, 1u) == 0u);   /* Single handled by photo_areas */
+    assert(z8_subject_af_area_blocked(0u, 2u) == 0u);   /* Dynamic handled by photo_areas */
+    assert(z8_subject_af_area_blocked(1u, 3u) == 0u);   /* Video Wide-S allowed */
+    assert(z8_subject_af_area_blocked(1u, 5u) == 0u);   /* Photo-only 3D ignored in Video */
+    assert(z8_subject_af_area_blocked(1u, 11u) == 1u);  /* Video Track blocked */
+    assert(z8_subject_af_area_blocked(1u, 6u) == 1u);   /* Video Auto blocked */
+
+    /* Turning master Enable Off restores 0 (unblocked) everywhere. */
+    v[SAF_VAL_ENABLE] = 0u;
+    z8_subject_af_apply(v);
+    assert(z8_subject_af_area_blocked(0u, 3u) == 0u);
+    assert(z8_subject_af_area_blocked(1u, 11u) == 0u);
 }
 
 static void test_show_callbacks(void)

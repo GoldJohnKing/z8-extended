@@ -52,7 +52,7 @@ Follow https://github.com/YCX81/z8-extended/blob/main/docs/ai-build-prompt.md us
 
 For full step-by-step operating instructions, menu row maps, hotkeys, and troubleshooting, read the **[Complete Features & Usage Manual](docs/features-and-usage.md)**.
 
-All 21 features can be selected independently at build time. Use `--profile core --enable bird-af` for Bird AF alone or `--profile full --disable live-photo` to omit only Live Photo. Existing presets retain their defaults. Use `--plan` to inspect the selected modules and shared core services. The build reports final ranges and free space in `zone.json`. See [automatic placement](docs/architecture.md#automatic-placement).
+All 25 features can be selected independently at build time. Use `--profile core --enable bird-af` for Bird AF alone or `--profile full --disable live-photo` to omit only Live Photo. Existing presets retain their defaults. Use `--plan` to inspect the selected modules and shared core services. The build reports final ranges and free space in `zone.json`. See [automatic placement](docs/architecture.md#automatic-placement).
 
 | Module | Toggleable | Highlights |
 | :--- | :---: | :--- |
@@ -80,6 +80,7 @@ All 21 features can be selected independently at build time. Use `--profile core
 | **`modules/usb-diag`** | **Optional (Default OFF)** | Strictly read-only USB PTP telemetry (`0x95E0..0x95E3` only; zero write/HIL opcodes) + host probe [`z8_nf_probe.py`](modules/usb-diag/host/z8_nf_probe.py). Default builds install **0 USB PTP ROM hooks**; opt in via `--enable usb-diag`. |
 | **`compat/nfp`** | **Optional (External)** | Non-fork external relocator for upstream [`XinmiaoZhao/NikonFirmwarePatch`](https://github.com/XinmiaoZhao/NikonFirmwarePatch) **`v0.5.2`** (`b01d1a6`): Open-Gate 8.3K/4.1K 3:2 N-RAW, S-Log3/Log3G10, SDR HEIF (+ in-camera HEIF retouch & movie badges), 4:3/2.39:1/65:24 crops (+ Uncropped RAW FX, HLG develop, live overlay, shoot marks, retouch trim, C120 trim), Pixel Shift merge, C15/C30 RAW Pre-Capture. |
 | **`compat/wav`** | **Optional (External adapter)** | `--with-wav` external adapter for PIPA12344/z8-card-wav: `Load WAV from card` in Camera sounds → Type, up to 20 WAVs from `CUSTOM_SOUND/`, CUS display/M2SND persistence, original A–E retained; re-chains menu text and packs the expanded EG. See [`compat/wav/README.md`](compat/wav/README.md). |
+| **`modules/subject-af`** | **Optional (Default ON)** | Per-AF-area subject detection control for Photo (10 modes, including Single-point and Dynamic S/M/L with focus-lock green box) and Video (7 modes); supports enabling stock-blocked modes and disabling stock-enabled modes with clean Safe Bypass. |
 | **`modules/card-wav`** | **Optional (Default OFF)** | Built-in custom WAV shutter sound (`--enable card-wav`): `Load WAV from card` in Camera sounds → Type, up to 20 WAVs from `CUSTOM_SOUND/`, CUS display/M2SND persistence, original A–E retained; includes burst fixes for types A–E, Live Photo custom WAV playback (1.365 s max), and NFP-safe string IDs (`0x0FAE..0x0FC2`) inside the fixed-size feature zone. |
 
 ---
@@ -88,7 +89,7 @@ All 21 features can be selected independently at build time. Use `--profile core
 
 Open [Setup Menu → Z8 Extensions](docs/features-and-usage.md#3-z8-extensions). Press `J` (OK), press right or tap a switch to toggle it in place. An arrow opens a submenu or a list of choices. Browse with up/down, then press `J`, press right or tap to confirm. Press left or tap the return arrow to cancel a pending choice and go back one level.
 
-With `Birds` selected in photo mode and `Bird AF boost` enabled, AF Strategy shows that switch and `Bird AF settings >` (11 rows, including Single-point AF, Dynamic-area AF, 3D-tracking, FTZ limiter and 120/s screen and AF switches, assignable with `C120 on/off` in `f2`). Turn it off or choose another subject to see Subject tracking and HD detection.
+With `Birds` selected in photo mode and `Bird AF boost` enabled, AF Strategy shows that switch and `Bird AF settings >` (9 rows, including 3D-tracking, FTZ limiter and 120/s screen and AF switches, assignable with `C120 on/off` in `f2`; Single-point and Dynamic-area subject detection live under `Subject AF`). Turn it off or choose another subject to see Subject tracking and HD detection.
 
 ## Visual Overview
 

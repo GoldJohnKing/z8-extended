@@ -26,7 +26,7 @@ static uint32_t g_system;        /* Z8_SYSTEM_* */
 
 uint32_t z8_system_state(void)
 {
-    return __atomic_load_n(&g_system, __ATOMIC_ACQUIRE);
+    return __atomic_load_n(&g_system, __ATOMIC_SEQ_CST);
 }
 
 static uint32_t file_crc(SettingsFile *f, uint32_t bytes)

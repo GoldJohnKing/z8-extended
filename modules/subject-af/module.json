@@ -9,10 +9,12 @@
     "include"
   ],
   "exports": [
-    "z8_subject_af_photo_areas"
+    "z8_subject_af_photo_areas",
+    "z8_subject_af_area_blocked"
   ],
   "absent": {
-    "z8_subject_af_photo_areas": 0
+    "z8_subject_af_photo_areas": 0,
+    "z8_subject_af_area_blocked": 0
   },
   "config": {
     "magic": "ZSA1",

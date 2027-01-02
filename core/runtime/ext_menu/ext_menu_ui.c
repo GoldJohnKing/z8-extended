@@ -660,6 +660,7 @@ typedef struct {
     uint32_t option_epoch;
 #endif
     uint32_t feature_sub; /* 0 = feature root, else 1-based parent row */
+    ExtPosition feature_sub_pos;
 } ExtUiCtx;
 
 #ifdef EXT_PRESENT_TABLES
@@ -985,9 +986,14 @@ void ext_menu_relayout_end_bar(void *page) {
     ROM_END_BAR_LAYOUT(page);
 }
 
+static ExtPosition *position_slot(ExtUiCtx *u) {
+    return (u->view == VIEW_FEATURE && u->feature_sub)
+        ? &u->feature_sub_pos
+        : &u->positions[u->view];
+}
+
 static void remember(ExtUiCtx *u) {
-    if (u->view == VIEW_FEATURE && u->feature_sub) return;
-    ExtPosition *p = &u->positions[u->view];
+    ExtPosition *p = position_slot(u);
     p->row = (uint16_t)ld_u16(u->page + 0x32u);
     p->scroll = (uint16_t)ld_u16(u->page + 0x58u);
     ROM_VIEW_RECT(ROM_VIEW_ID(2u), p->rect);
@@ -1004,7 +1010,7 @@ static void apply_layout(ExtUiCtx *u, uint8_t *page, uint32_t count, int restore
     }
     uint32_t rc = ROM_ROW_COUNT(page);
     ExtPosition pos = {0};
-    if (restore) pos = u->positions[u->view];
+    if (restore) pos = *position_slot(u);
     if (pos.row + pos.scroll >= count) pos = (ExtPosition){0};
     if (!restore && u->view == VIEW_OPTIONS) {
         uint32_t selected = u->options.selected;
@@ -2407,6 +2413,7 @@ int ext_menu_activate(void *action_arg) {
             const Z8FeatureRow *fr = &frows[row - 1u];
             if (!u->feature_sub && fr->row_count) {
                 u->feature_sub = row;
+                u->feature_sub_pos = (ExtPosition){0};
                 render_view(u, u->page, 1, 0);
                 return 0;
             }

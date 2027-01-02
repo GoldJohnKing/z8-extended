@@ -43,6 +43,8 @@ static int unlocked(int area)
         return bird_subject_af_area_on(Z8_SUBJECT_AF_AREA_SINGLE);
     if (area == AREA_DYNAMIC)
         return bird_subject_af_area_on(Z8_SUBJECT_AF_AREA_DYNAMIC);
+    if (bird_subject_af_area_blocked((uint32_t)area))
+        return 0;
     return search_of(area) != BIRD_3D || bird_switch(Z8_BIRD_3D_OFF);
 }
 

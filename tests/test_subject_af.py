@@ -139,12 +139,17 @@ int main(void) {
     assert(b.arrow == 1u && b.toggle == 0u);
     assert(view_title(&u) == &z8_features[0].root.title);
 
-    /* Parent focus saved on VIEW_FEATURE must survive remember() calls inside a sub-page */
+    /* Parent focus saved on VIEW_FEATURE must survive sub-page position saves,
+     * while sub-page focus uses feature_sub_pos for VIEW_OPTIONS return. */
+    assert(position_slot(&u) == &u.positions[VIEW_FEATURE]);
     u.positions[VIEW_FEATURE].row = 1u;
     /* Enter Photo sub-page (feature_sub = 2): 10 rows */
     u.feature_sub = 2u;
-    remember(&u);
+    assert(position_slot(&u) == &u.feature_sub_pos);
+    position_slot(&u)->row = 6u;
+    position_slot(&u)->scroll = 2u;
     assert(u.positions[VIEW_FEATURE].row == 1u);
+    assert(u.feature_sub_pos.row == 6u && u.feature_sub_pos.scroll == 2u);
     uint32_t pcnt = 0u;
     const Z8FeatureRow *prows = feature_rows(0u, 2u, &pcnt);
     assert(pcnt == 10u && prows != NULL);

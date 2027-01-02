@@ -65,7 +65,7 @@ extern int z8_mf_confirm_overlay_compose_sharp(uint32_t vw, uint32_t vh, uint8_t
 #define SKEL_BUF_CAP     (uint32_t)(sizeof(FxSceneImage) + 320u * 480u * 4u)
 #define EXT_LAYER_COUNT  2u
 #define EXT_GUIDE_CAP    (uint32_t)(sizeof(FxSceneImage) + 96u * 96u * 4u)
-#define EXT_SHARP_CAP    (uint32_t)(sizeof(FxSceneImage) + 256u * 32u * 4u)
+#define EXT_SHARP_CAP    (uint32_t)(sizeof(FxSceneImage) + 320u * 36u * 4u)
 typedef struct {
     FxDemoScene scene;
     FxSceneCommand commands[4];

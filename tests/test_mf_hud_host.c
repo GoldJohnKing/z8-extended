@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "mf_hud.h"
@@ -17,7 +18,7 @@ static void test_hud_top_edge_flip_and_clearance(void)
     mf_hud_compute_layout(&in, &lay);
     assert(lay.guide_flipped == 0u);
     assert(lay.guide_y + lay.guide_h + 6u == in.box_y);
-    assert(lay.sharp_w == 136u && lay.sharp_h == 12u);
+    assert(lay.sharp_w == 180u && lay.sharp_h == 20u);
     /* >= 24 px horizontal clearance from top-right badge zone (x >= screen_w - 220) */
     assert(lay.sharp_x + lay.sharp_w + 24u <= in.screen_w - 220u);
 
@@ -132,7 +133,7 @@ static void test_hud_transposed_portrait_edges_and_standalone_nr(void)
     in.guide_on = 1u; in.sharp_on = 1u;
     mf_hud_layout_t lay;
     mf_hud_compute_layout(&in, &lay);
-    assert(lay.sharp_w == 184u);
+    assert(lay.sharp_w == 240u);
     assert(lay.guide_flipped == 0u);
     assert(lay.guide_y + lay.guide_h == by - 8u);
 
@@ -185,7 +186,7 @@ static void test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale(void)
     assert(z8_mf_confirm_overlay_compose_guide(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
     assert(r[0] + r[2] <= 960u && r[1] + r[3] <= 1280u);
     assert(z8_mf_confirm_overlay_compose_sharp(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
-    assert(r[2] >= 184u && r[0] + r[2] <= 960u);
+    assert(r[2] >= 240u && r[0] + r[2] <= 960u);
 
     /* Torn Pool 0 read (still_valid=0) must NOT corrupt peak/smooth */
     mf_runtime_host_env.now_ms = 1100u;
@@ -222,16 +223,20 @@ static void test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale(void)
     guide_st = z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st);
     assert(guide_st != 0u && sharp_st != 0u);
 
-    /* Verify monochrome white sharpness bar pixels (#FFFFFF) and zero cyan (#54DEDC) */
+    /* Verify stock Focus-Distance-style sharpness bar: transparent background,
+     * 2 px pure-black outer stroke (#000000FF), pure-white U-bracket & fill (#FFFFFFFF),
+     * zero cyan (#54DEDC), and smooth antialiased N/R pixels (0 < alpha < 255). */
     assert(z8_mf_confirm_overlay_compose_sharp(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
-    int found_white = 0, found_cyan = 0;
+    int found_white = 0, found_black = 0, found_trans = 0, found_aa = 0, found_cyan = 0;
     for (uint32_t off = sizeof(FxSceneImage); off + 4u <= bytes; off += 4u) {
-        if (sbuf[off] == 0xFFu && sbuf[off + 1u] == 0xFFu && sbuf[off + 2u] == 0xFFu && sbuf[off + 3u] == 0xFFu)
-            found_white = 1;
-        if (sbuf[off] == 0x54u && sbuf[off + 1u] == 0xDEu && sbuf[off + 2u] == 0xDCu)
-            found_cyan = 1;
+        uint8_t pr = sbuf[off], pg = sbuf[off + 1u], pb = sbuf[off + 2u], pa = sbuf[off + 3u];
+        if (pr == 0xFFu && pg == 0xFFu && pb == 0xFFu && pa == 0xFFu) found_white = 1;
+        if (pr == 0x00u && pg == 0x00u && pb == 0x00u && pa == 0xFFu) found_black = 1;
+        if (pa == 0x00u) found_trans = 1;
+        if (pa > 0u && pa < 0xFFu) found_aa = 1;
+        if (pr == 0x54u && pg == 0xDEu && pb == 0xDCu) found_cyan = 1;
     }
-    assert(found_white == 1 && found_cyan == 0);
+    assert(found_white == 1 && found_black == 1 && found_trans == 1 && found_aa == 1 && found_cyan == 0);
 
     /* Switching CPU lens to AF-C (mf_mode=2) immediately hides both HUD layers */
     mf_runtime_host_env.mf_mode = 2u;
@@ -248,12 +253,61 @@ static void test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale(void)
     mf_confirm_apply(off);
 }
 
+static void test_hud_stock_hif_font_raster(void)
+{
+    const char *stock_path = getenv("Z8_STOCK_MAIN");
+    if (!stock_path || !stock_path[0]) return;
+    FILE *f = fopen(stock_path, "rb");
+    if (!f) return;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return; }
+    long sz = ftell(f);
+    if (sz < 0x02C00000L || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return; }
+    uint8_t *rom = (uint8_t *)malloc((size_t)sz);
+    assert(rom != NULL);
+    assert(fread(rom, 1u, (size_t)sz, f) == (size_t)sz);
+    fclose(f);
+
+    uint64_t base = UINT64_C(0x40160000);
+    uint64_t fva = 0u;
+    uint32_t fsz = 0u;
+    memcpy(&fva, rom + (UINT64_C(0x42DEC310) - base) + 20u * 8u, 8u);
+    memcpy(&fsz, rom + (UINT64_C(0x42DEC3D0) - base) + 20u * 4u, 4u);
+    assert(fva >= base && (fva - base) + fsz <= (uint64_t)sz);
+    mf_hud_set_stock_font_blob(rom + (fva - base), fsz);
+
+    mf_hud_input_t in = {
+        .screen_w = 1024u, .screen_h = 682u, .is_evf = 0u,
+        .box_x = 460u, .box_y = 300u, .box_w = 100u, .box_h = 100u,
+        .guide_on = 1u, .sharp_on = 1u, .ring_dir = 0u, .nr_always = 1u
+    };
+    mf_meter_state_t meter;
+    memset(&meter, 0, sizeof(meter));
+    meter.valid = 1u;
+    meter.fill_q8 = 160u;
+
+    static uint8_t sbuf[65536];
+    uint16_t r[4];
+    uint32_t bytes = 0u;
+    for (uint8_t dir = 0u; dir <= 1u; ++dir) {
+        in.ring_dir = dir;
+        assert(mf_hud_compose_sharp_sprite(&in, &meter, sbuf, (uint32_t)sizeof(sbuf), r, &bytes) == 1);
+        int aa_cnt = 0;
+        for (uint32_t off = sizeof(FxSceneImage); off + 4u <= bytes; off += 4u) {
+            if (sbuf[off + 3u] > 0u && sbuf[off + 3u] < 0xFFu) ++aa_cnt;
+        }
+        assert(aa_cnt >= 20);
+    }
+    mf_hud_set_stock_font_blob(NULL, 0u);
+    free(rom);
+}
+
 int main(void)
 {
     test_hud_top_edge_flip_and_clearance();
     test_hud_scene_validation_colors_and_portrait();
     test_hud_transposed_portrait_edges_and_standalone_nr();
     test_mf_runtime_lifecycle_safebypass_and_pool0_torn_stale();
+    test_hud_stock_hif_font_raster();
     printf("PASS: test_mf_hud_host\n");
     return 0;
 }

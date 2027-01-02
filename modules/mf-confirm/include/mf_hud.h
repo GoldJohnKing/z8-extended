@@ -17,11 +17,10 @@
 #define MF_RGB_IN_FOCUS         0x22C55Eu /* Nikon focus green */
 #define MF_RGB_WHITE            0xF8FAFCu /* High-contrast white */
 #define MF_RGB_AMBER            0xF59E0Bu /* Directional amber highlight */
-#define MF_RGB_OUTLINE          0x080808u /* 1 px dark outline */
-#define MF_RGB_BAR_BG           0x101010u /* Nikon stock dark translucent track */
-#define MF_RGB_BAR_BORDER       0xC8C8C8u /* 1 px subtle light-gray frame */
-#define MF_RGB_BAR_FILL         0xFFFFFFu /* Nikon stock pure-white fill */
-#define MF_RGB_NR_BADGE         0xFFFFFFu /* Pure-white N/R glyph with 1 px dark outline */
+#define MF_RGB_OUTLINE          0x080808u /* Dark outline for Focus Guide arrows */
+#define MF_RGB_BAR_OUTLINE      0x000000u /* Nikon stock 2 px pure-black outer stroke */
+#define MF_RGB_BAR_FILL         0xFFFFFFu /* Nikon stock pure-white U-bracket & fill */
+#define MF_RGB_NR_BADGE         0xFFFFFFu /* Nikon stock Font[20] white glyph + 2 px black halo */
 
 typedef struct {
     uint16_t screen_w;
@@ -54,6 +53,8 @@ typedef struct {
     uint16_t nr_y;
 } mf_hud_layout_t;
 
+/* Optional host-test override for Nikon stock HIF font blob (unused on Z8 target). */
+void     mf_hud_set_stock_font_blob(const uint8_t *blob, uint32_t size);
 void     mf_hud_project_af_box(int16_t cx_q12, int16_t cy_q12, int16_t w_q12, int16_t h_q12,
                                uint16_t vw, uint16_t vh, uint8_t cam_pose,
                                uint16_t *out_x, uint16_t *out_y,

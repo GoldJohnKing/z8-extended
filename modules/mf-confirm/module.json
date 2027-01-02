@@ -1,0 +1,180 @@
+{
+  "schema": "z8-extended.module/v1",
+  "id": "mf-confirm",
+  "units": [
+    "src/mf_confirm_gate.c",
+    "src/mf_signal.c",
+    "src/mf_meter.c",
+    "src/mf_hud.c",
+    "src/mf_runtime.c",
+    "src/mf_confirm_hooks.S"
+  ],
+  "include": [
+    "include"
+  ],
+  "exports": [
+    "z8_mf_confirm_get_state"
+  ],
+  "absent": {
+    "z8_mf_confirm_get_state": 0
+  },
+  "config": {
+    "magic": "ZMF1",
+    "apply": "mf_confirm_apply",
+    "values": [
+      {
+        "key": "master_enable",
+        "max": 1
+      },
+      {
+        "key": "focus_guide_3arrow",
+        "max": 1
+      },
+      {
+        "key": "sharpness_bar",
+        "max": 1
+      },
+      {
+        "key": "ring_dir",
+        "max": 1
+      },
+      {
+        "key": "nr_badge_always",
+        "max": 1
+      }
+    ]
+  },
+  "events": {
+    "tick": "mf_confirm_tick",
+    "shutdown": "mf_confirm_shutdown"
+  },
+  "menu": {
+    "title": {
+      "en": "MF Confirm (Non-CPU)",
+      "sc": "非 CPU 镜头合焦辅助",
+      "tc": "非 CPU 鏡頭合焦輔助",
+      "ja": "非CPU MF合焦補助"
+    },
+    "help": {
+      "en": "Enable stock MF focus confirmation,\n3-arrow Focus Guide and sharpness\nbar for non-CPU manual lenses.\nCPU lenses pass through untouched.",
+      "sc": "为无触点手动镜头启用原厂合焦确认、\n3 箭头对焦向导与亮度锐度条。\n电子镜头自动直通原厂行为。",
+      "tc": "為無觸點手動鏡頭啟用原廠合焦確認、\n3 箭頭對焦嚮導與亮度銳度條。\n電子鏡頭自動直通原廠行為。",
+      "ja": "非CPU手動レンズで純正MF合焦表示、\n3矢印ガイド、鮮鋭度バーを有効化。\n電子レンズは純正動作のままです。"
+    },
+    "rows": [
+      {
+        "key": "master_enable",
+        "title": {
+          "en": "MF confirm unlock",
+          "sc": "原厂合焦确认解锁",
+          "tc": "原廠合焦確認解鎖",
+          "ja": "純正合焦確認ロック解除"
+        },
+        "help": {
+          "en": "Off: stock behavior.\nOn: unlock green focus box and\nrangefinder arrows on non-CPU\nlenses including MF subject detect.",
+          "sc": "关闭：保持原厂行为。\n开启：为非 CPU 镜头解锁绿框与\n左下角合焦提示，保留主体侦测。",
+          "tc": "關閉：保持原廠行為。\n開啟：為非 CPU 鏡頭解鎖綠框與\n左下角合焦提示，保留主體偵測。",
+          "ja": "OFF：純正動作。\nON：非CPUレンズで緑枠と合焦\n表示を有効化。被写体検出も対応。"
+        }
+      },
+      {
+        "key": "focus_guide_3arrow",
+        "title": {
+          "en": "Focus Guide (3-Arrow)",
+          "sc": "3 箭头对焦向导",
+          "tc": "3 箭頭對焦嚮導",
+          "ja": "3矢印フォーカスガイド"
+        },
+        "help": {
+          "en": "Draw a 3-arrow Focus Guide over\nthe active AF box driven by signed\nPDAF defocus. Turns green in focus.",
+          "sc": "在当前活动对焦框旁显示 3 箭头\n对焦向导，由有符号 PDAF 离焦驱动，\n合焦时合拢并变绿。",
+          "tc": "在目前活動對焦框旁顯示 3 箭頭\n對焦嚮導，由有符號 PDAF 離焦驅動，\n合焦時合攏並變綠。",
+          "ja": "有効AF枠の上に3矢印ガイドを表示。\nPDAFデフォーカス量に連動し、\n合焦時に閉じて緑になります。"
+        }
+      },
+      {
+        "key": "sharpness_bar",
+        "title": {
+          "en": "Sharpness Bar (Y-Luma)",
+          "sc": "亮度梯度锐度条",
+          "tc": "亮度梯度銳度條",
+          "ja": "輝度鮮鋭度バー"
+        },
+        "help": {
+          "en": "Show a top-center Y-plane gradient\nsharpness meter at 64 ms cadence\nfor low-light or low-texture scenes.",
+          "sc": "在画面顶部居中显示亮度梯度锐度条\n（64 ms 采样），用于暗光或\n无相位纹理场景的纯反差辅助。",
+          "tc": "在畫面頂部居中顯示亮度梯度銳度條\n（64 ms 取樣），用於暗光或\n無相位紋理場景的純反差輔助。",
+          "ja": "画面上部中央に輝度勾配バーを\n64 ms周期で表示。暗所や低コント\nラスト時の補助に使えます。"
+        }
+      },
+      {
+        "key": "ring_dir",
+        "title": {
+          "en": "Focus ring direction",
+          "sc": "对焦环转向",
+          "tc": "對焦環轉向",
+          "ja": "フォーカスリング回転方向"
+        },
+        "help": {
+          "en": "Flip the Focus Guide rotation hint\nbetween Nikon (N) and Reversed (R).\nDoes not alter stock PDAF sign.",
+          "sc": "切换 3 箭头旋转提示方向：\nNikon (N) 或反向 (R)。\n不修改原厂 PDAF 物理符号。",
+          "tc": "切換 3 箭頭旋轉提示方向：\nNikon (N) 或反向 (R)。\n不修改原廠 PDAF 物理符號。",
+          "ja": "3矢印の回転ヒントをNikon (N)と\n反転 (R)で切り替えます。\n純正PDAF符号は変更しません。"
+        },
+        "choices": [
+          "Nikon (N)",
+          "Reversed (R)"
+        ]
+      },
+      {
+        "key": "nr_badge_always",
+        "title": {
+          "en": "N/R direction badge",
+          "sc": "N/R 转向角标",
+          "tc": "N/R 轉向角標",
+          "ja": "N/R 方向バッジ"
+        },
+        "help": {
+          "en": "Auto: show badge with sharpness bar\nwhen reversed.\nAlways: show N or R badge whenever\nMF assist HUD is active.",
+          "sc": "自动：反向且开启锐度条时显示。\n常驻：开启辅助 HUD 时始终显示\nN 或 R 转向角标。",
+          "tc": "自動：反向且開啟銳度條時顯示。\n常駐：開啟輔助 HUD 時始終顯示\nN 或 R 轉向角標。",
+          "ja": "自動：反転かつバー有効時に表示。\n常時：MF補助HUDの表示中に\nNまたはRを常に表示します。"
+        },
+        "choices": [
+          "Auto",
+          "Always"
+        ]
+      }
+    ]
+  },
+  "hooks": [
+    {
+      "va": "0x40E107BC",
+      "stock": "2a030035",
+      "kind": "B",
+      "handler": "mf_confirm_thresh_entry",
+      "why": "MF threshold gate: cbnz w10, 0x40E10820. Replays stock when off, non-MF, or CPU lens"
+    },
+    {
+      "va": "0x40DAC0C8",
+      "stock": "da0e0194",
+      "kind": "BL",
+      "handler": "mf_confirm_admit_entry",
+      "why": "Rangefinder admission call 1 (bl 0x40DEFC30 before cbz wipe of [x20+8/0xC/0x10])"
+    },
+    {
+      "va": "0x40DAC0D0",
+      "stock": "d80e0194",
+      "kind": "BL",
+      "handler": "mf_confirm_admit_entry",
+      "why": "Rangefinder admission call 2 (bl 0x40DEFC30 before cmp w0, #2 wipe)"
+    },
+    {
+      "va": "0x40DAC6A4",
+      "stock": "630d0194",
+      "kind": "BL",
+      "handler": "mf_confirm_admit_entry",
+      "why": "0x04200051 handler admission call 3 (bl 0x40DEFC30 before ring push 0x40DB4420)"
+    }
+  ]
+}

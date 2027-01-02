@@ -1124,5 +1124,35 @@ echo "Host ASan+UBSan: modules/card-wav adapter, burst types A-E, Live Photo hoo
   -o "$TMPDIR_TESTS/test_card_wav_host"
 "$TMPDIR_TESTS/test_card_wav_host"
 
+echo "Host ASan+UBSan: modules/mf-confirm gate, Route B/A signal, meter and HUD (test_mf_*_host.c)"
+"$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 \
+  -I"$ROOT/core/include" -I"$ROOT/modules/mf-confirm/include" \
+  "$ROOT/tests/test_mf_confirm_gate_host.c" \
+  "$ROOT/modules/mf-confirm/src/mf_confirm_gate.c" \
+  -o "$TMPDIR_TESTS/test_mf_confirm_gate_host"
+"$TMPDIR_TESTS/test_mf_confirm_gate_host"
+
+"$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 \
+  -I"$ROOT/modules/mf-confirm/include" \
+  "$ROOT/tests/test_mf_signal_host.c" \
+  "$ROOT/modules/mf-confirm/src/mf_signal.c" \
+  -o "$TMPDIR_TESTS/test_mf_signal_host"
+"$TMPDIR_TESTS/test_mf_signal_host"
+
+"$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 \
+  -I"$ROOT/modules/mf-confirm/include" \
+  "$ROOT/tests/test_mf_meter_host.c" \
+  "$ROOT/modules/mf-confirm/src/mf_meter.c" \
+  -o "$TMPDIR_TESTS/test_mf_meter_host"
+"$TMPDIR_TESTS/test_mf_meter_host"
+
+"$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 \
+  -I"$ROOT/modules/mf-confirm/include" -I"$ROOT/core/display/include" \
+  "$ROOT/tests/test_mf_hud_host.c" \
+  "$ROOT/modules/mf-confirm/src/mf_hud.c" \
+  "$ROOT/core/display/scene.c" "$ROOT/core/display/memory.c" "$ROOT/core/display/fx_glyph_export.c" \
+  -o "$TMPDIR_TESTS/test_mf_hud_host"
+"$TMPDIR_TESTS/test_mf_hud_host"
+
 SUITES="$(grep -oE 'test_[a-z0-9_]+\.c"' "${BASH_SOURCE[0]}" | sort -u | wc -l | tr -d ' ')"
 echo "ALL $SUITES HOST C11 ASAN+UBSAN+TSAN TEST SUITES AND THE XM6 BRIDGE TESTS PASSED!"

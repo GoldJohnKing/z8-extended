@@ -287,6 +287,7 @@ def generate_c(modules: list[str], manifests: dict[str, dict], icons: dict[str, 
     if menus > max_root_rows:
         raise ValueError(f'The main list has room for {max_root_rows} modules, but {menus} are selected: {", ".join(chosen[:menus])}')
     strings: dict[str, str] = {}
+    choice_tables: dict[str, str] = {}
     out: list[str] = []
 
     def label(value: object) -> str:
@@ -295,10 +296,14 @@ def generate_c(modules: list[str], manifests: dict[str, dict], icons: dict[str, 
 
     def row(entry: dict, keys: list[str], page: bool = False, sub_rows: str = 'NULL', sub_count: int = 0) -> str:
         count, value, choices, toggle = 0, 0, 'NULL', 0
-        if 'key' in entry or (page and 'show' not in entry and sub_count == 0):
+        if 'key' in entry or (page and 'show' not in entry):
             table = entry.get('choices', OFF_ON) if 'key' in entry else STOCK_CUSTOM
-            choices = f'c{len(out)}'
-            out.append(f'static const Z8Text {choices}[] = {{{", ".join(map(label, table))}}};')
+            init = ', '.join(map(label, table))
+            choices = choice_tables.get(init)
+            if choices is None:
+                choices = f'c{len(out)}'
+                choice_tables[init] = choices
+                out.append(f'static const Z8Text {choices}[] = {{{init}}};')
             value, count = (keys.index(entry['key']), len(table)) if 'key' in entry else (255, 0)
             if 'key' in entry:
                 toggle = 1 if table == OFF_ON else (2 if table == ON_OFF else 0)
@@ -319,7 +324,7 @@ def generate_c(modules: list[str], manifests: dict[str, dict], icons: dict[str, 
                 sub = r.get('rows', [])
                 if sub:
                     sub_entries = [row(sr, keys) for sr in sub]
-                    sub_name = f'r{len(out)}'
+                    sub_name = f's{len(out)}'
                     out.append(f'static const Z8FeatureRow {sub_name}[] = {{\n    ' + ',\n    '.join(sub_entries) + '\n};')
                     entries.append(row(r, keys, True, sub_name, len(sub)))
                 else:

@@ -142,13 +142,13 @@ int main(void) {
 
     /* Parent focus saved on VIEW_FEATURE must survive sub-page position saves,
      * while sub-page focus uses feature_sub_pos for VIEW_OPTIONS return. */
-    assert(position_slot(&u) == &u.positions[VIEW_FEATURE]);
+    assert(view_position(&u) == &u.positions[VIEW_FEATURE]);
     u.positions[VIEW_FEATURE].row = 1u;
     /* Enter Photo sub-page (feature_sub = 2): 10 rows */
     u.feature_sub = 2u;
-    assert(position_slot(&u) == &u.feature_sub_pos);
-    position_slot(&u)->row = 6u;
-    position_slot(&u)->scroll = 2u;
+    assert(view_position(&u) == &u.feature_sub_pos);
+    view_position(&u)->row = 6u;
+    view_position(&u)->scroll = 2u;
     assert(u.positions[VIEW_FEATURE].row == 1u);
     assert(u.feature_sub_pos.row == 6u && u.feature_sub_pos.scroll == 2u);
     uint32_t pcnt = 0u;
@@ -166,8 +166,8 @@ int main(void) {
     format_row(&u, &snap, 5u, EXT_LANG_EN, &b);
     assert(b.toggle == 1u);
     /* Sub-page help resolves to sub-page row help */
-    assert(help_for_feature_row(0u, 2u, 1u) == &prows[0].help);
-    assert(help_for_feature_row(0u, 2u, 5u) == &prows[4].help);
+    assert(help_for_feature(0u, 2u, 1u) == &prows[0].help);
+    assert(help_for_feature(0u, 2u, 5u) == &prows[4].help);
 
     /* Enter Video sub-page (feature_sub = 3): 7 rows */
     u.feature_sub = 3u;

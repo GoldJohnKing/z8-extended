@@ -77,7 +77,7 @@ For controls requiring a fresh choice, mark the entire config with `"session_onl
 
 ### Menu
 
-Without `rows`, the main list shows the setting named by `key`. With `rows`, the entry opens a page of up to 13 rows. A row of that page may have `rows` of its own in place of `key`, which opens one more page. Use left or tap the return arrow to go up one level. The menu supplies this navigation, so omit a Back row.
+Without `rows`, the main list shows the setting named by `key`. With `rows`, the entry opens a page of up to 13 rows. A row of that page may have `rows` of its own in place of `key`, which opens one more page of up to 13 rows. Without `show`, its summary shows Stock or Custom for its own child rows. Use left or tap the return arrow to go up one level. The menu supplies this navigation, so omit a Back row.
 
 - `title` and `help` are one text for all languages, or one each for `en`, `sc`, `tc` and `ja`.
 - For a binary switch (`max` 1), omit `choices` to use the standard Off/On labels. A switch whose 0 means on lists `On` and `Off` in all four languages. OK, right or a tap toggles it in place.

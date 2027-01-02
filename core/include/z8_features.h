@@ -22,16 +22,18 @@ typedef void (*Z8FeatureShow)(const uint8_t *values, char out[Z8_FEATURE_TEXT]);
 
 #define Z8_ROW_ANY 0xFFu         /* choice 1 when any setting differs from stock */
 
-typedef struct Z8FeatureRow {
+typedef struct Z8FeatureRow Z8FeatureRow;
+
+struct Z8FeatureRow {
     Z8Text title, help;
     const Z8Text *choices;            /* the texts of a setting, or */
     Z8FeatureShow show;               /* a function that writes the text */
-    const struct Z8FeatureRow *rows;  /* nested sub-page rows, or NULL */
-    uint8_t row_count;                /* rows in nested sub-page, 0 if none */
+    const Z8FeatureRow *rows;         /* child rows when this row opens a sub-page, or NULL */
+    uint8_t row_count;                /* number of child rows, 0 for a leaf row */
     uint8_t value;                    /* the setting, or Z8_ROW_ANY */
     uint8_t count;                    /* number of options, 0 for read-only or sub-page rows */
     uint8_t toggle;                   /* 0 = none, 1 = Off/On (0->Off, 1->On), 2 = On/Off (0->On, 1->Off) */
-} Z8FeatureRow;
+};
 
 typedef struct Z8Feature {
     void (*apply)(const uint8_t *values);   /* settings changed. Any task */

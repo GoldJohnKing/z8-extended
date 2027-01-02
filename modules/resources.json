@@ -133,7 +133,7 @@
     {"va": "0x402F72F8", "owner": "module:sq-video", "handler": "sq_vui_fps_entry"},
     {"va": "0x4032DC80", "owner": "core", "handler": "sq_bmp_desc_entry", "shared_with": ["module:c64-slots"], "why": "S&Q and face icon lookup continues in C64"},
     {"va": "0x4032DD60", "owner": "core", "handler": "sq_bmp_ptr_entry", "shared_with": ["module:c64-slots"], "why": "S&Q and face icon lookup continues in C64"},
-    {"va": "0x4032E130", "owner": "core", "handler": "live_ui_menu_text", "shared_with": ["compat:spaf", "compat:wav"], "why": "SPAF and WAV continue to the existing menu text chain"},
+    {"va": "0x4032E130", "owner": "core", "handler": "live_ui_menu_text", "shared_with": ["compat:wav"], "why": "WAV continues to the existing menu text chain"},
     {"va": "0x4034974C", "owner": "module:live-photo", "handler": "live_entry"},
     {"va": "0x40356A74", "owner": "module:usb-diag", "handler": "z8_nf_ptp_operations"},
     {"va": "0x40380A9C", "owner": "module:face-priority", "handler": "z8_fp_plane3_box_entry"},
@@ -276,8 +276,8 @@
     {"va": "0x40F2987C", "owner": "module:bird-af", "handler": "z8_bird_resting_rate"},
     {"va": "0x40F2AD40", "owner": "module:bird-af", "handler": "z8_bird_rate_at"},
     {"va": "0x40F2E934", "owner": "module:bird-af", "handler": "z8_bird_photo_frame"},
-    {"va": "0x40F39FE8", "owner": "module:bird-af", "handler": "z8_bird_vr", "shared_with": ["compat:spaf"], "why": "SPAF replaces this code. The call to the hook moves with it"},
-    {"va": "0x40F3EDAC", "owner": "module:bird-af", "handler": "z8_bird_limiter_there", "shared_with": ["compat:spaf"], "why": "SPAF replaces this code. The call to the hook moves with it"},
+    {"va": "0x40F39FE8", "owner": "module:bird-af", "handler": "z8_bird_vr"},
+    {"va": "0x40F3EDAC", "owner": "module:bird-af", "handler": "z8_bird_limiter_there"},
     {"va": "0x40F6CEEC", "owner": "module:bird-af", "handler": "z8_bird_exposes"},
     {"va": "0x40F6CFF0", "owner": "module:live-photo", "handler": "live_shutter_prepare_entry"},
     {"va": "0x40F6E174", "owner": "module:live-photo", "handler": "live_shutter_fire_entry"},
@@ -338,11 +338,11 @@
     {"va": "0x40CF7D08", "owner": "module:live-photo", "why": "Correct the initial crop for Live Photo sizes"},
     {"va": "0x401FE060", "owner": "core", "shared_with": ["module:portrait-video"], "why": "Every step that finishes an image stamps the build ID again"},
     {"va": "0x407138D0", "owner": "module:live-photo", "shared_with": ["compat:nfp"], "why": "aspect_fix.S covers the NFP crop as well"},
-    {"va": "0x40951534", "owner": "compat:nfp", "shared_with": ["compat:spaf"], "why": "SPAF moves the NFP Q3 hook with it"},
+    {"va": "0x40951534", "owner": "compat:nfp"},
     {"va": "0x40CF4620", "owner": "core", "shared_with": ["compat:nfp"], "why": "EVF pool 6 size is the maximum of both requests"},
     {"va": "0x40CF4630", "owner": "core", "shared_with": ["compat:nfp"], "why": "EVF pool 6 size is the maximum of both requests"},
-    {"va": "0x40F3E78C", "owner": "compat:nfp", "shared_with": ["compat:spaf"], "why": "SPAF replaces this code and moves the NFP Q3 hook out of it"},
+    {"va": "0x40F3E78C", "owner": "compat:nfp"},
     {"va": "0x41184D8C", "owner": "core", "bytes": 8, "shared_with": ["compat:nfp", "module:c64-slots"], "why": "Boot copy end is the maximum of all requests"},
-    {"va": "0x4327C6B8", "owner": "compat:nfp", "shared_with": ["compat:spaf"], "why": "Language 35 pointer: SPAF leaves it alone when NFP has moved it"}
+    {"va": "0x4327C6B8", "owner": "compat:nfp"}
   ]
 }

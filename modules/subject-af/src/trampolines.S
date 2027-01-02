@@ -139,7 +139,7 @@ END z8_saf_areas_\at
  * Live inputs: w0 (AF area 0..13), w10 (user subject type), w24 (0=Photo, 1=Video),
  *              x20 (0xA03B98570), x26 (0xA03B9915C), [sp, #0xa4], w13.
  * Scratch:     w8, w9, w11, w12, x16. Output: w11 -> 0x40F18DFC.
- * Fixes South-Bridge Dynamic custom-button size boundary bug (cmp w12, #3).
+ * Fixes Dynamic custom-button size boundary check (cmp w12, #3 -> cmp w12, #2).
  * Pinpoint (w0 == 0) always outputs w11 = 0.
  * -------------------------------------------------------------------------- */
 ENTRY z8_saf_effective_gate

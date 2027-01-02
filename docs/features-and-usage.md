@@ -273,8 +273,6 @@ Open `AF Strategy → Bird AF settings >` in builds with `bird-af` (11 rows, gra
 | 1 | `Flight from` | `飞版对焦挡位` | `1/500` … `1/8000` / `Never flight` / `Always flight` | **`1/1250`** | From this shutter speed on a bird is followed in flight, slower as one that sits. |
 | 2 | `VR while perched` | `静版减震` | `Off` / `VR off` / `Normal` / `Sport` | **`Off`** | Vibration reduction while the shutter speed counts as perched. |
 | 3 | `VR in flight` | `飞版减震` | `Off` / `VR off` / `Normal` / `Sport` | **`Off`** | Vibration reduction while the shutter speed counts as in flight. |
-| 4 | `Birds in Single-point AF` | `解锁单点识别` | `Off` / `On` | **`Off`** | Birds are found at the point in Single-point AF. In a build with SPAF the row reads `SPAF`. |
-| 5 | `Birds in Dynamic S/M/L` | `解锁多点SML识别` | `On` / `Off` | **`On`** | Birds are found in Dynamic-area AF with a frame in their true size. |
 | 6 | `Birds in 3D-tracking` | `锁定3D跟踪` | `On` / `Off` | **`On`** | 3D-tracking follows the picked bird. |
 | 7 | `FTZ AF 120 times/s` | `解锁FTZ120次对焦频率` | `On` / `Off` | **`On`** | A lens on the FTZ gets 120 focus orders a second instead of 60. |
 | 8 | `FTZ focus limiter` | `解锁FTZ限位器` | `Off` / `On` | **`Off`** | Enables the Photo Shooting Menu focus limiter for FTZ lenses while the subject is Birds. |

@@ -78,8 +78,6 @@ class SchemeAUiGenerationTests(unittest.TestCase):
             self.assertIn('subject-af', plan['zone_modules'])
         no_saf = build_plan(profile='full', disable=['subject-af'])
         self.assertNotIn('subject-af', no_saf['enabled_modules'])
-        with self.assertRaisesRegex(ValueError, 'cannot be enabled together'):
-            build_plan(profile='full', enable=['subject-af'], with_spaf=True)
 
 
 class HostCUnitTests(unittest.TestCase):

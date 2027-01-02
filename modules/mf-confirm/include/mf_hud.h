@@ -61,6 +61,8 @@ typedef struct {
 /* Optional host-test override for Nikon stock HIF font blob (unused on Z8 target). */
 void     mf_hud_set_stock_font_blob(const uint8_t *blob, uint32_t size);
 void     mf_hud_invalidate_guide_cache(void);
+void     mf_hud_invalidate_caches(void);
+uint16_t mf_hud_spread_to_theta_q4(uint8_t style, uint8_t dir, uint16_t spread_q12);
 void     mf_hud_project_af_box(int16_t cx_q12, int16_t cy_q12, int16_t w_q12, int16_t h_q12,
                                uint16_t vw, uint16_t vh, uint8_t cam_pose,
                                uint16_t *out_x, uint16_t *out_y,

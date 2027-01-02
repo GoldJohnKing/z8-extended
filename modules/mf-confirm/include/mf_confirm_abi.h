@@ -40,8 +40,9 @@
 #define Z8_DRAM_MF_SS_STATE_VA        UINT64_C(0x0A04842B00)
 #define Z8_DRAM_MF_AF_GRID_XY_VA      (Z8_DRAM_MF_SS_STATE_VA + 0x8830ULL)
 
-/* Orientation & Layer 0 pool tap VAs */
-#define Z8_DRAM_MF_POSE_VA            UINT64_C(0x0A03BC8004)
+/* Raw G-sensor orientation (0x0A032B7B40, written by 0x403E2E40: 0=land, 1=CCW90, 2=CW90).
+ * Matches pose18 & face-priority; never frozen by video REC or zeroed on mode switch. */
+#define Z8_DRAM_MF_POSE_VA            UINT64_C(0x0A032B7B40)
 #define Z8_FN_MF_UI_ORIENT_VA         UINT64_C(0x4038D59C)
 
 /* Invalid signed PDAF defocus sentinel (initialized at 0x40E11A78) */

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Unified Focus Guide signal snapshot ABI for stabilized Route B
  * (synchronous signed PDAF defocus with 3-point median, pure-integer
- * One-Euro adaptive low-pass filter, Schmitt state hysteresis, and
- * angular deadband) plus Route A (luma gradient proxy).
+ * One-Euro adaptive low-pass filter, Schmitt state hysteresis, shifted-log
+ * 1x..31x curve, and dragging backlash deadband) plus Route A helper.
  */
 #ifndef Z8_MF_SIGNAL_H
 #define Z8_MF_SIGNAL_H
@@ -18,9 +18,11 @@ typedef enum {
 
 typedef struct {
     mf_guide_dir_t dir;
-    uint8_t        spread_q8;
-    uint8_t        source_mode; /* 1 = Route B (PDAF), 2 = Route A (Luma proxy) */
+    uint8_t        spread_q8;    /* 0..255 legacy summary */
+    uint8_t        source_mode;  /* 1 = Route B (PDAF), 2 = Route A (Luma proxy) */
     uint8_t        valid;
+    uint16_t       spread_q12;   /* 0..4096 shifted-log spread (0=1.0x, 4096=31.0x thresh) */
+    uint16_t       theta_q4;     /* 0 when unset; >0 overrides display angle in Q4 deg (16=1 deg) */
     uint32_t       timestamp_ms;
 } mf_guide_snapshot_t;
 
@@ -33,18 +35,22 @@ typedef struct {
     /* Pure-integer One-Euro filter state (Q8 um and Q8 um/s) */
     int64_t  x_hat;
     int64_t  d_hat;
+    int32_t  prev_med;
+    uint8_t  has_prev_med;
     uint32_t last_cycle_seq;
     uint32_t last_sample_ms;
     uint32_t last_valid_ms;
 
-    /* Schmitt hysteresis & dropout hold state */
+    /* Schmitt hysteresis, IN_FOCUS entry debounce & dropout hold state */
     uint32_t exit_hold_start_ms;
     uint8_t  exit_hold_active;
     uint8_t  raw_far_exit_cnt;
+    uint8_t  in_focus_enter_cnt;
     uint8_t  flip_cnt;
     uint8_t  flip_target_dir;
     uint8_t  emitted_dir;
     uint8_t  emitted_spread_q8;
+    uint16_t emitted_spread_q12;
     uint8_t  has_emitted_spread;
     uint8_t  initialized;
     uint8_t  has_valid;

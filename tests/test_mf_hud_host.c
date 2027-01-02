@@ -42,31 +42,43 @@ static int sprite_has_rgb(const uint8_t *buf, uint32_t bytes,
     return 0;
 }
 
-static void test_bottom_sharpness_placement_and_clear_top(void)
+static void test_top_row2_sharpness_placement_and_clear_rails(void)
 {
-    /* LCD landscape 1024x682: sharpness indicator sits below stock distance bar (520..551) */
+    /* LCD logical 720x480: centered on Top Row 2 (y=56..78), clear of Row 1 (0..48) & Face Priority (y=144) */
     mf_hud_input_t in = {
-        .screen_w = 1024u, .screen_h = 682u, .is_evf = 0u, .portrait_rot = 0u,
-        .box_x = 494u, .box_y = 321u, .box_w = 36u, .box_h = 40u,
+        .screen_w = 720u, .screen_h = 480u, .is_evf = 0u, .portrait_rot = 0u,
+        .box_x = 342u, .box_y = 220u, .box_w = 36u, .box_h = 40u,
         .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 1u, .ring_dir = 0u, .nr_always = 1u
     };
     mf_hud_layout_t lay;
     mf_hud_compute_layout(&in, &lay);
     assert(lay.sharp_w == 180u && lay.sharp_h == 20u);
-    assert(lay.sharp_y >= 556u && lay.sharp_y + lay.sharp_total_h <= 610u);
-    assert(lay.sharp_x >= 380u && lay.sharp_x + lay.sharp_total_w <= 644u);
+    assert(lay.sharp_y >= 52u && lay.sharp_y + lay.sharp_total_h <= 84u);
+    assert(lay.sharp_x >= 240u && lay.sharp_x + lay.sharp_total_w <= 480u);
 
-    /* EVF landscape 1280x960: sits below stock distance bar (736..764) */
-    in.screen_w = 1280u; in.screen_h = 960u; in.is_evf = 1u;
+    /* LCD physical 1024x682: Top Row 2 (y=79..101), clear of Row 1 (0..68) */
+    in.screen_w = 1024u; in.screen_h = 682u;
+    mf_hud_compute_layout(&in, &lay);
+    assert(lay.sharp_y >= 74u && lay.sharp_y + lay.sharp_total_h <= 112u);
+
+    /* LCD portrait 480x720: Top Row 2 (y=57..79), clear of Row 1 (0..48), Face Priority (y=144), S&Q (y=232) */
+    in.screen_w = 480u; in.screen_h = 720u; in.portrait_rot = 1u;
+    mf_hud_compute_layout(&in, &lay);
+    assert(lay.sharp_w == 180u);
+    assert(lay.sharp_y >= 52u && lay.sharp_y + lay.sharp_total_h <= 90u);
+    assert(lay.sharp_x >= 100u && lay.sharp_x + lay.sharp_total_w <= 380u);
+
+    /* EVF landscape 1280x960: Top Row 2 (y=107..133), clear of Row 1 (0..96) & Face Priority (y=212) */
+    in.screen_w = 1280u; in.screen_h = 960u; in.is_evf = 1u; in.portrait_rot = 0u;
     mf_hud_compute_layout(&in, &lay);
     assert(lay.sharp_w == 240u && lay.sharp_h == 24u);
-    assert(lay.sharp_y >= 770u && lay.sharp_y + lay.sharp_total_h <= 840u);
+    assert(lay.sharp_y >= 100u && lay.sharp_y + lay.sharp_total_h <= 150u);
 
-    /* EVF portrait 960x1280: auto-detects EVF via vh >= 1200, sits below stock portrait bar (1078..1106) */
-    in.screen_w = 960u; in.screen_h = 1280u; in.is_evf = 0u;
+    /* EVF portrait 960x1280: auto-detects EVF via vh >= 1200, Top Row 2 (y=112..138), clear of Row 1 & FP (240) */
+    in.screen_w = 960u; in.screen_h = 1280u; in.is_evf = 0u; in.portrait_rot = 2u;
     mf_hud_compute_layout(&in, &lay);
     assert(lay.sharp_w == 240u);
-    assert(lay.sharp_y >= 1110u && lay.sharp_y + lay.sharp_total_h <= 1180u);
+    assert(lay.sharp_y >= 104u && lay.sharp_y + lay.sharp_total_h <= 160u);
 }
 
 static void test_canon_and_turn_hint_styles_and_ring_linkage(void)
@@ -277,7 +289,7 @@ static void test_plane3_box_observer_and_runtime_lifecycle(void)
 
     /* Verify stock Focus-Distance-style sharpness bar pixels */
     assert(z8_mf_confirm_overlay_compose_sharp(1024u, 682u, sbuf, sizeof(sbuf), r, &bytes) == 1);
-    assert(r[1] >= 556u); /* Bottom-center below stock distance bar */
+    assert(r[1] >= 74u && r[1] + r[3] <= 112u); /* Bottom-center below stock distance bar */
     assert(sprite_has_rgb(sbuf, bytes, 0xFFu, 0xFFu, 0xFFu, 255) == 1);
     assert(sprite_has_rgb(sbuf, bytes, 0x00u, 0x00u, 0x00u, 255) == 1);
     assert(sprite_has_rgb(sbuf, bytes, 0x54u, 0xDEu, 0xDCu, 1) == 0);
@@ -691,26 +703,33 @@ static void test_pdaf_sync_hook_f8_exclusivity_and_noncpu_rangefinder_swap(void)
     uint32_t tok_a = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
     assert(tok_a != 0u);
     /* Re-observe same geometry with color flip (7 red -> 2 green), advance +10 ms (< 33 ms),
-     * change PDAF to IN_FOCUS: steady-state 33 ms throttle MUST hold tok_a (not wake at 8 ms)! */
+     * change PDAF magnitude while staying NEAR: steady-state 33 ms throttle MUST hold tok_a
+     * (proving static redraw did NOT bump Plane-3 seq), while 5 ms PDAF ingestion still runs! */
     put_p3_rec(recs + 0 * 16, 400, 300, 36, 2, 2u);
     put_p3_rec(recs + 1 * 16, 400, 300, 2, 40, 2u);
     put_p3_rec(recs + 2 * 16, 434, 300, 2, 40, 2u);
     put_p3_rec(recs + 3 * 16, 400, 338, 36, 2, 2u);
     mf_confirm_plane3_observe_c(1u, af_frame);
     mf_runtime_host_env.now_ms = 8610u;
-    arg0.verdict = 1u; arg0.defocus = 100; dir_out = Z8_MF_RAW_IN_FOCUS;
+    arg0.verdict = 2u; arg0.defocus = 220000; dir_out = Z8_MF_RAW_POS;
     mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_out, 1u);
     uint32_t tok_throttled = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
     assert(tok_throttled == tok_a); /* Proves static redraw did NOT bump seq! */
-    /* At +35 ms (>= 33 ms), poll runs and reflects IN_FOCUS cleanly */
+    /* At +35 ms (>= 33 ms), 30 Hz easing advances toward larger spread */
     mf_runtime_host_env.now_ms = 8635u;
+    arg0.verdict = 2u; arg0.defocus = 220000; dir_out = Z8_MF_RAW_POS;
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_out, 1u);
     uint32_t tok_b = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
     assert(tok_b != 0u && tok_b != tok_a);
 
     /* 5. Stale mf_pdaf_slot (> 350 ms) must NOT leak IN_FOCUS into Trap Focus! */
-    mf_confirm_host_now_ms = 8635u;
+    mf_runtime_host_env.now_ms = 8660u;
+    mf_confirm_host_now_ms = 8660u;
+    arg0.verdict = 1u; arg0.defocus = 100; dir_out = Z8_MF_RAW_IN_FOCUS;
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_out, 1u);
+    (void)z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
     assert(z8_mf_confirm_get_state(NULL) == MF_TRAP_CONFIRMED);
-    mf_runtime_host_env.now_ms = 9200u; /* +565 ms > 350 ms stale */
+    mf_runtime_host_env.now_ms = 9200u; /* +540 ms > 350 ms stale */
     mf_confirm_host_now_ms = 9200u;
     (void)z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
     assert(z8_mf_confirm_get_state(NULL) == MF_TRAP_UNKNOWN);
@@ -731,15 +750,181 @@ static void test_pdaf_sync_hook_f8_exclusivity_and_noncpu_rangefinder_swap(void)
     assert(wcx >= 220u && wcx <= 228u && wcy >= 150u && wcy <= 158u);
 }
 
+static void test_portrait_plane3_tracking_and_subdegree_easing(void)
+{
+    static uint8_t sbuf[262144];
+    uint16_t r[4] = {0};
+    uint32_t bytes = 0u, sharp_st = 0u;
+
+    /* 1. Sub-degree Q4 angle mapping: Canon 9.0..60.0 deg, Turn Hint 8.0..58.0 deg */
+    assert(mf_hud_spread_to_theta_q4(MF_GUIDE_STYLE_CANON, MF_GUIDE_DIR_NEAR, 0u) == 144u);
+    assert(mf_hud_spread_to_theta_q4(MF_GUIDE_STYLE_CANON, MF_GUIDE_DIR_NEAR, 4096u) == 960u);
+    assert(mf_hud_spread_to_theta_q4(MF_GUIDE_STYLE_TURN_HINT, MF_GUIDE_DIR_NEAR, 0u) == 128u);
+    assert(mf_hud_spread_to_theta_q4(MF_GUIDE_STYLE_TURN_HINT, MF_GUIDE_DIR_NEAR, 4096u) == 928u);
+    assert(mf_hud_spread_to_theta_q4(MF_GUIDE_STYLE_CANON, MF_GUIDE_DIR_IN_FOCUS, 4096u) == 0u);
+
+    /* 0.25-deg distinct dirty hash + distinct sub-degree rendered pixels */
+    mf_hud_input_t hin = {
+        .screen_w = 720u, .screen_h = 480u, .is_evf = 0u,
+        .box_x = 342u, .box_y = 220u, .box_w = 36u, .box_h = 40u,
+        .guide_on = MF_GUIDE_STYLE_CANON, .sharp_on = 0u, .ring_dir = 0u, .nr_always = 0u
+    };
+    mf_guide_snapshot_t sa = { .dir = MF_GUIDE_DIR_NEAR, .theta_q4 = 320u, .valid = 1u }; /* 20.00 deg */
+    mf_guide_snapshot_t sb = { .dir = MF_GUIDE_DIR_NEAR, .theta_q4 = 324u, .valid = 1u }; /* 20.25 deg */
+    assert(mf_hud_dirty_hash(&hin, &sa, NULL) != mf_hud_dirty_hash(&hin, &sb, NULL));
+
+    /* 2. Portrait Plane-3 tracking: Nikon Plane-3 stays landscape (1024x682 LCD / 1280x960 EVF)
+     *    while overlay.inc transposes OpenVG viewport to portrait (480x720 LCD / 960x1280 EVF).
+     *    Verify 0-px edge drift for BOTH cam_pose == 1 (CCW90) and cam_pose == 2 (CW90)! */
+    extern void mf_runtime_host_reset_slots(void);
+    extern void mf_confirm_resume(void);
+    mf_runtime_host_reset_slots();
+    uint8_t cfg[5] = { 1u, MF_GUIDE_STYLE_CANON, 1u, 0u, 1u };
+    mf_confirm_apply(cfg);
+    mf_confirm_resume();
+    mf_runtime_host_env.system_ready = 1u;
+    mf_runtime_host_env.mf_mode = 0u;
+    mf_runtime_host_env.grid_xy[0] = 0; /* Deliberately wrong grid_xy so Tier-1 Plane-3 MUST win */
+    mf_runtime_host_env.grid_xy[1] = 0;
+
+    uint8_t recs[4 * 16];
+    uint8_t af_frame[0x40];
+    memset(af_frame, 0, sizeof(af_frame));
+    *(uint32_t *)(af_frame + 0x00) = 1u;
+    *(int16_t  *)(af_frame + 0x0C) = 1024;
+    *(int16_t  *)(af_frame + 0x0E) = 682;
+    uintptr_t arr_ptr = (uintptr_t)recs;
+    memcpy(af_frame + 0x18, &arr_ptr, sizeof(arr_ptr));
+    *(uint16_t *)(af_frame + 0x20) = 4u;
+
+    /* Near top-left corner of landscape sensor: box=(100, 60, 40, 40), center=(120, 80) */
+    put_p3_rec(recs + 0 * 16, 100, 60, 40, 2,  7u);
+    put_p3_rec(recs + 1 * 16, 100, 60, 2,  40, 7u);
+    put_p3_rec(recs + 2 * 16, 138, 60, 2,  40, 7u);
+    put_p3_rec(recs + 3 * 16, 100, 98, 40, 2,  7u);
+    mf_confirm_plane3_observe_c(1u, af_frame);
+
+    /* cam_pose == 1 (CCW90): sx = by*480/682 -> cx = 80*480/682 = 56, cy = (1024-120)*720/1024 = 636 */
+    mf_runtime_host_env.cam_pose = 1u;
+    mf_runtime_host_env.now_ms = 12000u;
+    assert(z8_mf_confirm_overlay_poll(480u, 720u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(480u, 720u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    /* Guide window clips cleanly at left/bottom edges; verify sprite anchor covers (56, 636) */
+    assert(r[0] == 0u && r[0] + r[2] > 56u && r[1] <= 636u && r[1] + r[3] >= 636u);
+
+    /* Interior box (240, 200, 40, 40), center=(260, 220) -> pose=1: (155, 537); pose=2: (325, 183) */
+    put_p3_rec(recs + 0 * 16, 240, 200, 40, 2,  7u);
+    put_p3_rec(recs + 1 * 16, 240, 200, 2,  40, 7u);
+    put_p3_rec(recs + 2 * 16, 278, 200, 2,  40, 7u);
+    put_p3_rec(recs + 3 * 16, 240, 238, 40, 2,  7u);
+    mf_confirm_plane3_observe_c(1u, af_frame);
+    mf_runtime_host_env.cam_pose = 1u;
+    mf_runtime_host_env.now_ms = 12050u;
+    assert(z8_mf_confirm_overlay_poll(480u, 720u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(480u, 720u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    int32_t cx1 = (int32_t)r[0] + (int32_t)(r[2] / 2u);
+    int32_t cy1 = (int32_t)r[1] + (int32_t)r[3] - 4; /* Canon upper-arc bbox has ry_bot = 4 */
+    assert(cx1 >= 153 && cx1 <= 157 && cy1 >= 535 && cy1 <= 539);
+
+    /* Switch to cam_pose == 2 (CW90): center = ((682-220)*480/682, 260*720/1024) = (325, 183) */
+    mf_runtime_host_env.cam_pose = 2u;
+    mf_runtime_host_env.now_ms = 12060u;
+    assert(z8_mf_confirm_overlay_poll(480u, 720u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(480u, 720u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    int32_t cx2 = (int32_t)r[0] + (int32_t)(r[2] / 2u);
+    int32_t cy2 = (int32_t)r[1] + (int32_t)r[3] - 4;
+    assert(cx2 >= 323 && cx2 <= 327 && cy2 >= 181 && cy2 <= 185);
+
+    /* EVF Portrait 960x1280 from landscape Plane-3 1280x960 (exact 1:1 pixel match!) */
+    *(int16_t *)(af_frame + 0x0C) = 1280;
+    *(int16_t *)(af_frame + 0x0E) = 960;
+    put_p3_rec(recs + 0 * 16, 300, 260, 60, 2,  7u);
+    put_p3_rec(recs + 1 * 16, 300, 260, 2,  60, 7u);
+    put_p3_rec(recs + 2 * 16, 358, 260, 2,  60, 7u);
+    put_p3_rec(recs + 3 * 16, 300, 318, 60, 2,  7u);
+    mf_confirm_plane3_observe_c(2u, af_frame);
+    mf_runtime_host_env.cam_pose = 1u; /* center = (290, 1280 - 330) = (290, 950) */
+    mf_runtime_host_env.now_ms = 12100u;
+    assert(z8_mf_confirm_overlay_poll(960u, 1280u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(960u, 1280u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    int32_t ecx = (int32_t)r[0] + (int32_t)(r[2] / 2u);
+    int32_t ecy = (int32_t)r[1] + (int32_t)r[3] - 4;
+    assert(ecx >= 288 && ecx <= 292 && ecy >= 948 && ecy <= 952);
+
+    /* 3. Sharpness bitmap cache hit: second identical compose reuses buffer without corruption */
+    mf_meter_state_t ms;
+    memset(&ms, 0, sizeof(ms));
+    ms.valid = 1u; ms.fill_q8 = 180u;
+    hin.sharp_on = 1u; hin.nr_always = 1u;
+    uint16_t sr1[4], sr2[4];
+    uint32_t sb1 = 0u, sb2 = 0u;
+    assert(mf_hud_compose_sharp_sprite(&hin, &ms, sbuf, sizeof(sbuf), sr1, &sb1) == 1);
+    assert(mf_hud_compose_sharp_sprite(&hin, &ms, sbuf, sizeof(sbuf), sr2, &sb2) == 1);
+    assert(sb1 == sb2 && memcmp(sr1, sr2, sizeof(sr1)) == 0);
+
+    /* 4. 30 Hz visual easing + decoupled 5 ms PDAF ingestion:
+     *    Start IN_FOCUS -> jump to 15x NEAR -> eases smoothly over 33 ms ticks, then settles
+     *    with identical dirty token (zero residual redraws once aligned!). */
+    static uint8_t fake_cam2[0x1200];
+    memset(fake_cam2, 0, sizeof(fake_cam2));
+    *(uint32_t *)(fake_cam2 + Z8_MF_CAM_MF_MODE_OFF)   = 0u;
+    *(uint32_t *)(fake_cam2 + Z8_MF_CAM_LENS_TYPE_OFF) = 2u;
+    *(int32_t  *)(fake_cam2 + Z8_MF_CAM_PER_MM_OFF)    = 50000;
+    mf_runtime_host_env.thresh = 8192;
+    mf_runtime_host_reset_slots();
+    mf_runtime_host_env.mf_mode = 1u; /* force clean reset */
+    mf_runtime_host_env.now_ms = 15000u;
+    (void)z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    mf_runtime_host_env.mf_mode = 0u;
+
+    struct { uintptr_t cam_ptr; uint32_t verdict; int32_t defocus; } a0 = { (uintptr_t)fake_cam2, 1u, 100 };
+    uint32_t dout = Z8_MF_RAW_IN_FOCUS;
+    mf_runtime_host_env.now_ms = 15100u;
+    mf_confirm_pdaf_observe_c((uintptr_t)&a0, (uintptr_t)&dout, 1u);
+    uint32_t t_infocus = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    assert(t_infocus != 0u);
+
+    /* Fast escape (> 2.0x raw for 2 cycles @ 16 ms = 60 Hz) while polling every 5 ms:
+     * must ingest BOTH 60 Hz PDAF cycles even between 33 ms display ticks! */
+    a0.verdict = 2u; a0.defocus = 15 * 8192; dout = Z8_MF_RAW_POS;
+    mf_runtime_host_env.now_ms = 15116u;
+    mf_confirm_pdaf_observe_c((uintptr_t)&a0, (uintptr_t)&dout, 1u);
+    (void)z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st); /* 5 ms ingest cycle 1 */
+    mf_runtime_host_env.now_ms = 15132u;
+    mf_confirm_pdaf_observe_c((uintptr_t)&a0, (uintptr_t)&dout, 1u);
+    uint32_t t_open0 = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st); /* cycle 2 exits IN_FOCUS! */
+    assert(t_open0 != t_infocus);
+    /* Subsequent 33 ms ticks ease toward 15x target and then stabilize with identical token */
+    uint32_t t_prev = t_open0;
+    int saw_step = 0;
+    for (uint32_t k = 1u; k <= 14u; ++k) {
+        mf_runtime_host_env.now_ms = 15132u + k * 35u;
+        mf_confirm_pdaf_observe_c((uintptr_t)&a0, (uintptr_t)&dout, 1u);
+        uint32_t tk = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+        if (k <= 4u && tk != t_prev) saw_step = 1;
+        t_prev = tk;
+    }
+    assert(saw_step == 1);
+    /* Once settled, additional polls at same defocus produce ZERO dirty-hash changes */
+    mf_runtime_host_env.now_ms = 15132u + 15u * 35u;
+    mf_confirm_pdaf_observe_c((uintptr_t)&a0, (uintptr_t)&dout, 1u);
+    uint32_t t_settle1 = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    mf_runtime_host_env.now_ms = 15132u + 16u * 35u;
+    mf_confirm_pdaf_observe_c((uintptr_t)&a0, (uintptr_t)&dout, 1u);
+    uint32_t t_settle2 = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    assert(t_settle1 == t_settle2);
+}
+
 int main(void)
 {
-    test_bottom_sharpness_placement_and_clear_top();
+    test_top_row2_sharpness_placement_and_clear_rails();
     test_canon_and_turn_hint_styles_and_ring_linkage();
     test_plane3_box_observer_and_runtime_lifecycle();
     test_plane3_thin_edges_and_wide_area();
     test_fast_move_coalesce_and_guide_sprite_cache();
     test_pdaf_sync_hook_f8_exclusivity_and_noncpu_rangefinder_swap();
     test_hud_stock_hif_font_raster();
+    test_portrait_plane3_tracking_and_subdegree_easing();
     printf("PASS: test_mf_hud_host\n");
     return 0;
 }

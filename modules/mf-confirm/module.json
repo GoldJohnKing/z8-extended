@@ -130,19 +130,19 @@
           "ja": "合焦鮮鋭度インジケーター"
         },
         "help": {
-          "en": "Show live contrast sharpness meter below\nthe focus distance scale in MF mode.",
-          "sc": "手动对焦时在对焦距离标尺下方实时显示\n当前区域的反差锐度进度条。",
-          "tc": "手動對焦時在對焦距離標尺下方即時顯示\n目前區域的反差銳度進度條。",
-          "ja": "MF時にフォーカス距離指標の下へ現在の\nコントラスト鮮鋭度バーを表示します。"
+          "en": "Show live contrast sharpness meter in\nthe upper LiveView area in MF mode.",
+          "sc": "手动对焦时在取景界面顶部第二排实时显示\n当前区域的反差锐度进度条。",
+          "tc": "手動對焦時在取景介面頂部第二排即時顯示\n目前區域的反差銳度進度條。",
+          "ja": "MF時にライブビュー上部2段目へ現在の\nコントラスト鮮鋭度バーを表示します。"
         }
       },
       {
         "key": "ring_dir",
         "title": {
-          "en": "Manual Ring Direction",
-          "sc": "手动对焦环方向",
-          "tc": "手動對焦環方向",
-          "ja": "手動フォーカスリング方向"
+          "en": "Non-CPU / Mech. Ring Dir.",
+          "sc": "非 CPU / 纯机械镜头对焦环方向",
+          "tc": "非 CPU / 純機械鏡頭對焦環方向",
+          "ja": "非CPU・機械レンズ環方向"
         },
         "help": {
           "en": "For lenses not using f8 (non-CPU, F,\nmechanical Z). Z AF lenses follow f8.\nAlso flips non-CPU rangefinder arrows.",

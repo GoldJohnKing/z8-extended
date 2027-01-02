@@ -20,27 +20,34 @@ static void test_route_b_deadzone_monotonic_and_invalid(void)
     mf_signal_eval_route_b(&flt, 0u, 0u, 16000, 8192, 30u, &s);
     assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE);
 
-    /* Monotonic compression from far (9x thresh) -> near (1.2x thresh) -> IN_FOCUS
+    /* Monotonic shifted-log compression across 31x -> 15x -> 7x -> 3x -> 1.2x -> IN_FOCUS
      * using realistic Q8-um thresholds (8192 = 32 um). */
-    uint8_t prev = 255u;
+    uint16_t prev_q12 = 4096u;
     int32_t th = 8192;
-    int32_t steps[4] = { 9 * th, 5 * th, 2 * th, (th * 6) / 5 };
+    int32_t steps[5] = { 31 * th, 15 * th, 7 * th, 3 * th, (th * 6) / 5 };
     uint32_t t = 100u;
-    for (int i = 0; i < 4; ++i) {
-        for (int k = 0; k < 12; ++k) {
-            t += 33u;
+    for (int i = 0; i < 5; ++i) {
+        for (int k = 0; k < 25; ++k) {
+            t += 17u;
             mf_signal_eval_route_b(&flt, 2u, 0u, steps[i], th, t, &s);
         }
         assert(s.valid == 1u && s.source_mode == 1u && s.dir == MF_GUIDE_DIR_NEAR);
-        assert(s.spread_q8 >= 24u && s.spread_q8 <= prev);
-        prev = s.spread_q8;
+        assert(s.spread_q12 <= prev_q12);
+        if (i > 0) assert(s.spread_q12 < prev_q12);
+        prev_q12 = s.spread_q12;
     }
+    /* At 1.2x thresh, shifted-log maps cleanly near bottom without the old 24/255 double-offset */
+    assert(s.spread_q12 < 300u);
 
-    /* Stock IN_FOCUS forces spread_q8 == 0 immediately */
-    t += 33u;
+    /* Ramp below 1.10x thresh, then stock IN_FOCUS enters immediately with spread == 0 */
+    for (int k = 0; k < 12; ++k) {
+        t += 17u;
+        mf_signal_eval_route_b(&flt, 2u, 0u, th, th, t, &s);
+    }
+    t += 17u;
     mf_signal_eval_route_b(&flt, 1u, 1u, 2000, th, t, &s);
     assert(s.valid == 1u && s.source_mode == 1u && s.dir == MF_GUIDE_DIR_IN_FOCUS);
-    assert(s.spread_q8 == 0u);
+    assert(s.spread_q8 == 0u && s.spread_q12 == 0u);
 }
 
 static void test_route_b_median_rejects_single_spike_and_same_seq_is_noop(void)
@@ -89,13 +96,13 @@ static void test_route_b_dropout_hold_and_staleness_reset(void)
 
     /* Beyond 150 ms continuous dropout transitions cleanly to NONE (gray) */
     mf_signal_eval_route_b_sync(&flt, 4u, 0u, 0u, Z8_MF_DEFOCUS_INVALID, th, 1160u, 1160u, &s);
-    assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE && s.spread_q8 == 230u);
+    assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE && s.spread_q12 == 4096u);
 
     /* Re-acquire and verify 350 ms staleness guard when PDAF stops firing */
     mf_signal_eval_route_b_sync(&flt, 5u, 2u, 0u, 3 * th, th, 2000u, 2000u, &s);
     assert(s.valid == 1u && s.dir == MF_GUIDE_DIR_NEAR);
     mf_signal_eval_route_b_sync(&flt, 5u, 2u, 0u, 3 * th, th, 2000u, 2400u, &s);
-    assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE && s.spread_q8 == 230u);
+    assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE && s.spread_q12 == 4096u);
 }
 
 static void test_route_b_schmitt_hysteresis_and_one_euro_large_defocus(void)
@@ -112,20 +119,23 @@ static void test_route_b_schmitt_hysteresis_and_one_euro_large_defocus(void)
     mf_signal_eval_route_b_sync(&flt, seq++, 1u, 1u, 2000, th, t, t, &s);
     assert(s.valid == 1u && s.dir == MF_GUIDE_DIR_IN_FOCUS && s.spread_q8 == 0u);
 
-    /* Mild boundary chatter (1.15x thresh) stays green for < 100 ms */
+    /* Mild boundary chatter (1.15x thresh) stays green for < 150 ms */
     t += 33u;
     mf_signal_eval_route_b_sync(&flt, seq++, 2u, 0u, 11500, th, t, t, &s);
     assert(s.dir == MF_GUIDE_DIR_IN_FOCUS);
-    t += 33u;
+    t += 66u;
+    mf_signal_eval_route_b_sync(&flt, seq++, 2u, 0u, 11500, th, t, t, &s);
+    assert(s.dir == MF_GUIDE_DIR_IN_FOCUS);
+    t += 40u; /* 106 ms elapsed since exit_hold_start_ms -> still green under 150 ms hold */
     mf_signal_eval_route_b_sync(&flt, seq++, 2u, 0u, 11500, th, t, t, &s);
     assert(s.dir == MF_GUIDE_DIR_IN_FOCUS);
 
-    /* Sustained >= 100 ms exits cleanly to NEAR */
-    t += 70u;
+    /* Sustained >= 150 ms exits cleanly to NEAR */
+    t += 55u; /* 161 ms elapsed */
     mf_signal_eval_route_b_sync(&flt, seq++, 2u, 0u, 11500, th, t, t, &s);
-    assert(s.dir == MF_GUIDE_DIR_NEAR && s.spread_q8 >= 24u);
+    assert(s.dir == MF_GUIDE_DIR_NEAR);
 
-    /* Re-enter IN_FOCUS, then fast pull (> 2.0x raw for 2 cycles) escapes immediately (< 100 ms) */
+    /* Re-enter IN_FOCUS (filtered x_hat <= 1.10x enters immediately), then fast pull (> 2.0x raw for 2 cycles) */
     t += 33u;
     mf_signal_eval_route_b_sync(&flt, seq++, 1u, 1u, 1000, th, t, t, &s);
     assert(s.dir == MF_GUIDE_DIR_IN_FOCUS);
@@ -181,7 +191,76 @@ static void test_route_a_fallback_and_low_peak_default(void)
     mf_signal_eval_route_b(&flt, 4u, 1u, 16000, 8192, 240u, &s);
     assert(s.valid == 0u && s.dir == MF_GUIDE_DIR_NONE);
     mf_signal_eval_route_b(&flt, 2u, 1u, 16000, 8192, 250u, &s);
-    assert(s.valid == 1u && s.dir == MF_GUIDE_DIR_NEAR && s.spread_q8 >= 24u);
+    assert(s.valid == 1u && s.dir == MF_GUIDE_DIR_NEAR && s.spread_q12 > 500u);
+}
+
+static void test_shifted_log_31x_tripod_stability_dragging_db_and_cross_zero_sign(void)
+{
+    mf_route_b_filter_t flt;
+    mf_guide_snapshot_t s;
+    int32_t th = 10000;
+
+    /* 1. Exact shifted-log checkpoints: 1x->0, 3x->1024, 7x->2048, 15x->3072, 31x->4096 */
+    const int32_t ratios[5] = { 1, 3, 7, 15, 31 };
+    const uint16_t exp_q12[5] = { 0u, 1024u, 2048u, 3072u, 4096u };
+    for (int i = 0; i < 5; ++i) {
+        mf_signal_reset(&flt);
+        mf_signal_eval_route_b_sync(&flt, 1u, 2u, 0u, ratios[i] * th, th, 100u, 100u, &s);
+        assert(s.valid == 1u && s.dir == MF_GUIDE_DIR_NEAR);
+        int32_t err = (int32_t)s.spread_q12 - (int32_t)exp_q12[i];
+        assert(err >= -4 && err <= 4);
+    }
+
+    /* 2. Stationary tripod noise (+-0.25x thresh around 2.0x) at 60 Hz: true derivative
+     *    + velocity deadzone keeps emitted spread_q12 rock steady (<= 10 Q12 = 0.12 deg)! */
+    mf_signal_reset(&flt);
+    uint32_t seq = 1u, t = 1000u;
+    mf_signal_eval_route_b_sync(&flt, seq++, 2u, 0u, 2 * th, th, t, t, &s);
+    uint16_t min_sp = 4096u, max_sp = 0u;
+    for (int k = 0; k < 120; ++k) {
+        t += 17u;
+        int32_t d = 2 * th + ((k & 1) ? 2500 : -2500);
+        mf_signal_eval_route_b_sync(&flt, seq++, 2u, 0u, d, th, t, t, &s);
+        if (k >= 10) {
+            if (s.spread_q12 < min_sp) min_sp = s.spread_q12;
+            if (s.spread_q12 > max_sp) max_sp = s.spread_q12;
+        }
+    }
+    assert((uint32_t)(max_sp - min_sp) <= 10u);
+
+    /* 3. IN_FOCUS 2-cycle entry debounce when filtered defocus > 1.10x thresh */
+    mf_signal_reset(&flt);
+    seq = 1u; t = 2000u;
+    for (int k = 0; k < 6; ++k) {
+        t += 17u;
+        mf_signal_eval_route_b_sync(&flt, seq++, 2u, 0u, 4 * th, th, t, t, &s);
+    }
+    assert(s.dir == MF_GUIDE_DIR_NEAR);
+    /* Single noisy IN_FOCUS cycle while filtered x_hat is ~4x MUST NOT flash green */
+    t += 17u;
+    mf_signal_eval_route_b_sync(&flt, seq++, 1u, 1u, 5000, th, t, t, &s);
+    assert(s.dir == MF_GUIDE_DIR_NEAR);
+    /* Second consecutive IN_FOCUS cycle confirms entry */
+    t += 17u;
+    mf_signal_eval_route_b_sync(&flt, seq++, 1u, 1u, 5000, th, t, t, &s);
+    assert(s.dir == MF_GUIDE_DIR_IN_FOCUS && s.spread_q12 == 0u);
+
+    /* 4. Cross-zero NEAR -> FAR aligns x_hat sign immediately (no stale old-side echo) */
+    mf_signal_reset(&flt);
+    seq = 1u; t = 3000u;
+    for (int k = 0; k < 8; ++k) {
+        t += 17u;
+        mf_signal_eval_route_b_sync(&flt, seq++, 2u, 0u, 10 * th, th, t, t, &s);
+    }
+    assert(s.dir == MF_GUIDE_DIR_NEAR && flt.x_hat > 0);
+    t += 17u;
+    mf_signal_eval_route_b_sync(&flt, seq++, 3u, 0u, -15000, th, t, t, &s);
+    assert(s.dir == MF_GUIDE_DIR_NEAR); /* 1st small cross-zero held */
+    t += 17u;
+    mf_signal_eval_route_b_sync(&flt, seq++, 3u, 0u, -15000, th, t, t, &s);
+    assert(s.dir == MF_GUIDE_DIR_FAR);
+    assert(flt.x_hat < 0); /* Sign aligned to FAR side */
+    assert(s.spread_q12 < 500u); /* Reflects ~1.5x FAR, NOT lagging 10x NEAR! */
 }
 
 static void test_in_focus_with_invalid_defocus_sentinel_and_symmetric_rounding(void)
@@ -223,6 +302,7 @@ int main(void)
     test_route_b_schmitt_hysteresis_and_one_euro_large_defocus();
     test_in_focus_with_invalid_defocus_sentinel_and_symmetric_rounding();
     test_route_a_fallback_and_low_peak_default();
+    test_shifted_log_31x_tripod_stability_dragging_db_and_cross_zero_sign();
     printf("PASS: test_mf_signal_host\n");
     return 0;
 }

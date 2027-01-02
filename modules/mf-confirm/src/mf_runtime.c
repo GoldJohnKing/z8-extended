@@ -65,20 +65,35 @@ static uint8_t mf_read_pv_sw(void)
 static mf_plane3_slot_t mf_plane3_slots[2];
 static mf_pdaf_slot_t   mf_pdaf_slot;
 
-static mf_route_b_filter_t mf_filter;
-static mf_meter_state_t    mf_meter;
-static mf_hud_input_t      mf_cached_in;
-static mf_guide_snapshot_t mf_cached_snap;
-static uint32_t            mf_last_poll_ms;
-static uint32_t            mf_last_move_ms;
-static uint32_t            mf_last_sharp_ms;
-static uint32_t            mf_last_p3_seq[2];
-static uint32_t            mf_last_guide_tok;
-static uint32_t            mf_last_sharp_tok;
-static uint16_t            mf_last_vw;
-static uint16_t            mf_last_vh;
-static uint8_t             mf_has_poll;
-static uint8_t             mf_has_sharp_sample;
+/* Worker-only state grouped into a single struct so AArch64 large-model codegen
+ * loads one base pointer instead of dozens of separate movz/movk sequences. */
+typedef struct {
+    mf_route_b_filter_t filter;
+    mf_meter_state_t    meter;
+    mf_hud_input_t      cached_in;
+    mf_guide_snapshot_t target_snap;
+    mf_guide_snapshot_t cached_snap;
+    uint32_t            last_poll_ms;
+    uint32_t            last_move_ms;
+    uint32_t            last_sharp_ms;
+    uint32_t            disp_ease_ms;
+    uint32_t            last_p3_seq[2];
+    uint32_t            last_guide_tok;
+    uint32_t            last_sharp_tok;
+    uint32_t            last_lens_type;
+    int32_t             last_lens_per_mm;
+    uint16_t            last_vw;
+    uint16_t            last_vh;
+    uint16_t            disp_theta_q4;
+    uint8_t             disp_dir;
+    uint8_t             disp_style;
+    uint8_t             disp_init;
+    uint8_t             last_cam_pose;
+    uint8_t             has_poll;
+    uint8_t             has_sharp_sample;
+} mf_worker_state_t;
+
+static mf_worker_state_t mf_wk;
 
 #ifdef V71R7_HOST_TEST
 typedef struct {
@@ -471,6 +486,7 @@ static int mf_read_pdaf_slot(mf_pdaf_slot_t *out, uint32_t *out_cycle_seq)
 }
 
 static int mf_read_plane3_box_slot(uint32_t slot_idx, uint16_t vw, uint16_t vh,
+                                   uint8_t cam_pose,
                                    uint16_t *out_x, uint16_t *out_y,
                                    uint16_t *out_w, uint16_t *out_h)
 {
@@ -498,12 +514,35 @@ static int mf_read_plane3_box_slot(uint32_t slot_idx, uint16_t vw, uint16_t vh,
         }
 
         if (!valid || pv_sw != cur_pv || dw < 320 || dh < 240 || bw <= 0 || bh <= 0) return 0;
-        if ((dw < dh) != (vw < vh)) return 0;
 
-        int32_t sx = (bx * (int32_t)vw) / dw;
-        int32_t sy = (by * (int32_t)vh) / dh;
-        int32_t sw = (bw * (int32_t)vw) / dw;
-        int32_t sh = (bh * (int32_t)vh) / dh;
+        int32_t sx, sy, sw, sh;
+        if ((dw < dh) == (vw < vh)) {
+            /* Same orientation (Landscape -> Landscape or pre-transposed Portrait -> Portrait). */
+            sx = (bx * (int32_t)vw + (dw >> 1)) / dw;
+            sy = (by * (int32_t)vh + (dh >> 1)) / dh;
+            sw = (bw * (int32_t)vw + (dw >> 1)) / dw;
+            sh = (bh * (int32_t)vh + (dh >> 1)) / dh;
+        } else if (dw > dh && vw < vh) {
+            /* Stock Nikon Plane-3 AF renderer (0x4038171C) stays in landscape sensor-aligned
+             * coordinates (1024x682 LCD / 1280x960 EVF) while overlay.inc's OpenVG viewport
+             * transposes to portrait (480x720 LCD / 960x1280 EVF). Rotate using raw G-sensor
+             * pose (0x0A032B7B40), matching z8_pose18_stick.c st_project_q6_to_q4. */
+            int32_t rx, ry;
+            if (cam_pose == 1u) {
+                rx = by;
+                ry = dw - (bx + bw);
+            } else {
+                rx = dh - (by + bh);
+                ry = bx;
+            }
+            sx = (rx * (int32_t)vw + (dh >> 1)) / dh;
+            sy = (ry * (int32_t)vh + (dw >> 1)) / dw;
+            sw = (bh * (int32_t)vw + (dh >> 1)) / dh;
+            sh = (bw * (int32_t)vh + (dw >> 1)) / dw;
+        } else {
+            return 0;
+        }
+
         if (sw < 12) sw = 12;
         if (sh < 12) sh = 12;
         if (sw > (int32_t)vw) sw = (int32_t)vw;
@@ -537,10 +576,10 @@ static void mf_resolve_focus_box(uint16_t vw, uint16_t vh, uint8_t cam_pose,
                                  uint16_t *bx, uint16_t *by, uint16_t *bw, uint16_t *bh)
 {
     uint32_t primary = (vw >= 1200u || vh >= 1200u) ? 1u : 0u;
-    if (mf_read_plane3_box_slot(primary, vw, vh, bx, by, bw, bh)) {
+    if (mf_read_plane3_box_slot(primary, vw, vh, cam_pose, bx, by, bw, bh)) {
         return;
     }
-    if (mf_read_plane3_box_slot(primary ^ 1u, vw, vh, bx, by, bw, bh)) {
+    if (mf_read_plane3_box_slot(primary ^ 1u, vw, vh, cam_pose, bx, by, bw, bh)) {
         return;
     }
 
@@ -573,8 +612,8 @@ static __attribute__((noinline)) void mf_sample_l0_y_plane(uint16_t bx, uint16_t
     if (got) yp = mf_runtime_host_env.y_plane;
 #endif
     if (!got) {
-        if (mf_meter.valid && mf_elapsed_ms(now_ms, mf_meter.last_valid_ms) > MF_METER_STALE_MS) {
-            mf_meter_reset(&mf_meter);
+        if (mf_wk.meter.valid && mf_elapsed_ms(now_ms, mf_wk.meter.last_valid_ms) > MF_METER_STALE_MS) {
+            mf_meter_reset(&mf_wk.meter);
         }
         return;
     }
@@ -621,7 +660,7 @@ static __attribute__((noinline)) void mf_sample_l0_y_plane(uint16_t bx, uint16_t
     }
 
     mf_meter_state_t staged;
-    mf_meter_copy(&staged, &mf_meter);
+    mf_meter_copy(&staged, &mf_wk.meter);
     /* Correct signature: (m, y_plane, w, h, stride, roi_x, roi_y, roi_w, roi_h, now_ms) */
     mf_meter_step(&staged, (const uint8_t *)(uintptr_t)yp.y_va,
                   yp.width, yp.height, yp.y_stride,
@@ -632,24 +671,165 @@ static __attribute__((noinline)) void mf_sample_l0_y_plane(uint16_t bx, uint16_t
 #else
     if (!mf_runtime_host_env.y_plane_still_valid) return;
 #endif
-    mf_meter_copy(&mf_meter, &staged);
+    mf_meter_copy(&mf_wk.meter, &staged);
 }
 
 static void mf_reset_worker_cache(void)
 {
-    mf_signal_reset(&mf_filter);
-    mf_meter_reset(&mf_meter);
-    mf_hud_invalidate_guide_cache();
-    mf_last_guide_tok = 0u;
-    mf_last_sharp_tok = 0u;
-    mf_has_poll = 0u;
-    mf_has_sharp_sample = 0u;
-    mf_last_p3_seq[0] = 0u;
-    mf_last_p3_seq[1] = 0u;
-    mf_cached_snap.dir = MF_GUIDE_DIR_NONE;
-    mf_cached_snap.spread_q8 = 230u;
-    mf_cached_snap.valid = 0u;
+    mf_worker_state_t *wk = &mf_wk;
+    mf_signal_reset(&wk->filter);
+    mf_meter_reset(&wk->meter);
+    mf_hud_invalidate_caches();
+    wk->last_guide_tok = 0u;
+    wk->last_sharp_tok = 0u;
+    wk->has_poll = 0u;
+    wk->has_sharp_sample = 0u;
+    wk->disp_init = 0u;
+    wk->disp_theta_q4 = 960u;
+    wk->disp_dir = (uint8_t)MF_GUIDE_DIR_NONE;
+    wk->disp_style = 0u;
+    wk->disp_ease_ms = 0u;
+    wk->last_cam_pose = 0u;
+    wk->last_p3_seq[0] = 0u;
+    wk->last_p3_seq[1] = 0u;
+    wk->target_snap.dir = MF_GUIDE_DIR_NONE;
+    wk->target_snap.spread_q8 = 255u;
+    wk->target_snap.spread_q12 = 4096u;
+    wk->target_snap.theta_q4 = 0u;
+    wk->target_snap.valid = 0u;
+    wk->cached_snap = wk->target_snap;
     /* Keep mf_plane3_slots and mf_pdaf_slot strictly single-writer (hook threads only). */
+}
+
+static __attribute__((noinline)) void mf_ingest_pdaf_tick(mf_worker_state_t *wk, uint32_t now_ms)
+{
+    mf_pdaf_slot_t pdaf;
+    uint32_t cycle_seq = 0u;
+    int pdaf_rc = mf_read_pdaf_slot(&pdaf, &cycle_seq);
+
+    uint32_t dir_raw     = Z8_MF_RAW_NONE;
+    uint8_t  in_focus    = 0u;
+    int32_t  defocus     = Z8_MF_DEFOCUS_INVALID;
+    int32_t  thresh      = Z8_MF_PDAF_DEFAULT_THRESH;
+    uint32_t sample_ms   = now_ms;
+    uint32_t lens_type   = 0u;
+    int32_t  lens_per_mm = 0;
+    int got_pdaf = 0;
+
+    if (pdaf_rc == 1 && mf_elapsed_ms(now_ms, pdaf.timestamp_ms) <= MF_PDAF_STALE_MS) {
+        got_pdaf    = 1;
+        dir_raw     = pdaf.dir_raw;
+        in_focus    = (pdaf.verdict == 1u || pdaf.verdict == 3u) ? 1u : 0u;
+        defocus     = pdaf.defocus_signed;
+        thresh      = (pdaf.thresh > 0) ? pdaf.thresh : Z8_MF_PDAF_DEFAULT_THRESH;
+        sample_ms   = pdaf.timestamp_ms;
+        lens_type   = pdaf.lens_type;
+        lens_per_mm = pdaf.lens_per_mm;
+    } else if (pdaf_rc >= 0) {
+#ifndef V71R7_HOST_TEST
+        lens_type   = *(const volatile uint32_t *)(uintptr_t)Z8_DRAM_NONCPU_LENS_VA;
+        lens_per_mm = *(const volatile int32_t *)(uintptr_t)(Z8_DRAM_MF_CAMERA_VA + Z8_MF_CAM_PER_MM_OFF);
+#else
+        lens_type   = mf_runtime_host_env.lens_type;
+        lens_per_mm = mf_runtime_host_env.lens_per_mm;
+        if (pdaf_rc == 0) {
+            dir_raw   = mf_runtime_host_env.dir_raw;
+            in_focus  = mf_runtime_host_env.in_focus;
+            defocus   = mf_runtime_host_env.defocus_signed;
+            thresh    = (mf_runtime_host_env.thresh > 0) ? mf_runtime_host_env.thresh
+                                                         : Z8_MF_PDAF_DEFAULT_THRESH;
+            sample_ms = now_ms;
+            cycle_seq = ++mf_host_fallback_seq;
+            got_pdaf  = 1;
+        }
+#endif
+    } else {
+#ifndef V71R7_HOST_TEST
+        lens_type   = *(const volatile uint32_t *)(uintptr_t)Z8_DRAM_NONCPU_LENS_VA;
+        lens_per_mm = *(const volatile int32_t *)(uintptr_t)(Z8_DRAM_MF_CAMERA_VA + Z8_MF_CAM_PER_MM_OFF);
+#else
+        lens_type   = mf_runtime_host_env.lens_type;
+        lens_per_mm = mf_runtime_host_env.lens_per_mm;
+#endif
+    }
+
+    wk->last_lens_type   = lens_type;
+    wk->last_lens_per_mm = lens_per_mm;
+
+    if (pdaf_rc >= 0) {
+        mf_confirm_update_trap_state(&mf_confirm_gate_state, in_focus, dir_raw, now_ms);
+        if (got_pdaf) {
+            mf_signal_eval_route_b_sync(&wk->filter, cycle_seq, dir_raw, in_focus,
+                                        defocus, thresh, sample_ms, now_ms, &wk->target_snap);
+        } else {
+            mf_signal_reset(&wk->filter);
+            wk->target_snap.dir          = MF_GUIDE_DIR_NONE;
+            wk->target_snap.spread_q8    = 255u;
+            wk->target_snap.spread_q12   = 4096u;
+            wk->target_snap.theta_q4     = 0u;
+            wk->target_snap.source_mode  = 1u;
+            wk->target_snap.valid        = 0u;
+            wk->target_snap.timestamp_ms = now_ms;
+        }
+        if (!wk->target_snap.valid || wk->target_snap.dir == MF_GUIDE_DIR_NONE) {
+            wk->target_snap.dir        = MF_GUIDE_DIR_NONE;
+            wk->target_snap.spread_q8  = 255u;
+            wk->target_snap.spread_q12 = 4096u;
+            wk->target_snap.theta_q4   = 0u;
+            wk->target_snap.valid      = 0u;
+        }
+    }
+}
+
+static __attribute__((noinline)) uint16_t mf_step_display_easing(mf_worker_state_t *wk,
+                                                                 uint8_t guide_on,
+                                                                 uint8_t tdir,
+                                                                 uint32_t now_ms)
+{
+    uint16_t tgt_q4 = mf_hud_spread_to_theta_q4(guide_on, tdir,
+                                                wk->target_snap.valid ? wk->target_snap.spread_q12 : 4096u);
+    uint16_t min_q4 = (guide_on == MF_GUIDE_STYLE_TURN_HINT) ? 128u : 144u;
+    uint16_t max_q4 = (guide_on == MF_GUIDE_STYLE_TURN_HINT) ? 928u : 960u;
+
+    if (!wk->disp_init || wk->disp_style != guide_on) {
+        wk->disp_theta_q4 = tgt_q4;
+        wk->disp_dir      = tdir;
+        wk->disp_style    = guide_on;
+        wk->disp_ease_ms  = now_ms;
+        wk->disp_init     = 1u;
+    } else if (tdir != wk->disp_dir) {
+        if (tdir == (uint8_t)MF_GUIDE_DIR_IN_FOCUS) {
+            wk->disp_theta_q4 = 0u;
+        } else if (tdir == (uint8_t)MF_GUIDE_DIR_NONE) {
+            wk->disp_theta_q4 = max_q4;
+        } else if (wk->disp_dir == (uint8_t)MF_GUIDE_DIR_IN_FOCUS) {
+            wk->disp_theta_q4 = min_q4;
+        } else if (wk->disp_dir == (uint8_t)MF_GUIDE_DIR_NONE) {
+            wk->disp_theta_q4 = max_q4;
+        } else {
+            wk->disp_theta_q4 = tgt_q4;
+        }
+        wk->disp_dir     = tdir;
+        wk->disp_ease_ms = now_ms;
+    } else if ((tdir == (uint8_t)MF_GUIDE_DIR_NEAR || tdir == (uint8_t)MF_GUIDE_DIR_FAR) &&
+               mf_elapsed_ms(now_ms, wk->disp_ease_ms) >= MF_HUD_THROTTLE_MS) {
+        int32_t diff = (int32_t)tgt_q4 - (int32_t)wk->disp_theta_q4;
+        int32_t adiff = (diff < 0) ? -diff : diff;
+        if (adiff <= 4) {
+            wk->disp_theta_q4 = tgt_q4;
+        } else {
+            int32_t step = (diff * 45 + (diff > 0 ? 50 : -50)) / 100;
+            if (step == 0) step = (diff > 0) ? 1 : -1;
+            int32_t next = (int32_t)wk->disp_theta_q4 + step;
+            if (next < (int32_t)min_q4) next = (int32_t)min_q4;
+            if (next > (int32_t)max_q4) next = (int32_t)max_q4;
+            wk->disp_theta_q4 = (uint16_t)next;
+        }
+        wk->disp_ease_ms = now_ms;
+    }
+
+    return (tdir == (uint8_t)MF_GUIDE_DIR_NEAR || tdir == (uint8_t)MF_GUIDE_DIR_FAR)
+           ? wk->disp_theta_q4 : 0u;
 }
 
 void mf_confirm_shutdown(void)
@@ -705,139 +885,70 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
         return 0u;
     }
 
-    /* Fast-path real Plane-3 box moves with an 8 ms (~120 Hz) coalesce cap while
-     * keeping steady-state polling and Layer 0 sharpness sampling <= 30 Hz (33 ms). */
-    uint32_t p3_seq0 = __atomic_load_n(&mf_plane3_slots[0].seq, __ATOMIC_ACQUIRE);
-    uint32_t p3_seq1 = __atomic_load_n(&mf_plane3_slots[1].seq, __ATOMIC_ACQUIRE);
-    int p3_moved = (((p3_seq0 & 1u) == 0u && p3_seq0 != mf_last_p3_seq[0]) ||
-                    ((p3_seq1 & 1u) == 0u && p3_seq1 != mf_last_p3_seq[1])) ? 1 : 0;
+    mf_worker_state_t *wk = &mf_wk;
 
-    if (mf_has_poll && mf_last_vw == (uint16_t)vw && mf_last_vh == (uint16_t)vh) {
-        uint32_t dt_poll = mf_elapsed_ms(now_ms, mf_last_poll_ms);
-        uint32_t dt_move = mf_elapsed_ms(now_ms, mf_last_move_ms);
-        if (p3_moved) {
-            if (dt_move < MF_HUD_MOVE_COALESCE_MS) {
-                if (out_sharp_status) *out_sharp_status = mf_last_sharp_tok;
-                return mf_last_guide_tok;
-            }
-        } else if (dt_poll < MF_HUD_THROTTLE_MS) {
-            if (out_sharp_status) *out_sharp_status = mf_last_sharp_tok;
-            return mf_last_guide_tok;
-        }
-    }
-    if ((p3_seq0 & 1u) == 0u) mf_last_p3_seq[0] = p3_seq0;
-    if ((p3_seq1 & 1u) == 0u) mf_last_p3_seq[1] = p3_seq1;
-    mf_last_move_ms = now_ms;
-    if (!p3_moved || !mf_has_poll || mf_elapsed_ms(now_ms, mf_last_poll_ms) >= MF_HUD_THROTTLE_MS) {
-        mf_last_poll_ms = now_ms;
-    }
-    mf_last_vw = (uint16_t)vw;
-    mf_last_vh = (uint16_t)vh;
-    mf_has_poll = 1u;
-
-    /* Read finalized synchronous PDAF snapshot from 0x40E11464 hook. */
-    mf_pdaf_slot_t pdaf;
-    uint32_t cycle_seq = 0u;
-    int pdaf_rc = mf_read_pdaf_slot(&pdaf, &cycle_seq);
-
-    uint32_t dir_raw     = Z8_MF_RAW_NONE;
-    uint8_t  in_focus    = 0u;
-    int32_t  defocus     = Z8_MF_DEFOCUS_INVALID;
-    int32_t  thresh      = Z8_MF_PDAF_DEFAULT_THRESH;
-    uint32_t sample_ms   = now_ms;
-    uint32_t lens_type   = 0u;
-    int32_t  lens_per_mm = 0;
-    int got_pdaf = 0;
-
-    if (pdaf_rc == 1 && mf_elapsed_ms(now_ms, pdaf.timestamp_ms) <= MF_PDAF_STALE_MS) {
-        /* Fresh finalized snapshot from 0x40E11464. */
-        got_pdaf    = 1;
-        dir_raw     = pdaf.dir_raw;
-        in_focus    = (pdaf.verdict == 1u || pdaf.verdict == 3u) ? 1u : 0u;
-        defocus     = pdaf.defocus_signed;
-        thresh      = (pdaf.thresh > 0) ? pdaf.thresh : Z8_MF_PDAF_DEFAULT_THRESH;
-        sample_ms   = pdaf.timestamp_ms;
-        lens_type   = pdaf.lens_type;
-        lens_per_mm = pdaf.lens_per_mm;
-    } else if (pdaf_rc >= 0) {
-        /* Slot uninitialized OR stale (> 350 ms since last 0x40E11464 cycle):
-         * always read live lens classification from DRAM so neither Trap Focus nor
-         * eff_ring_dir can leak stale values across AF/playback/lens swaps. */
-#ifndef V71R7_HOST_TEST
-        lens_type   = *(const volatile uint32_t *)(uintptr_t)Z8_DRAM_NONCPU_LENS_VA;
-        lens_per_mm = *(const volatile int32_t *)(uintptr_t)(Z8_DRAM_MF_CAMERA_VA + Z8_MF_CAM_PER_MM_OFF);
-#else
-        lens_type   = mf_runtime_host_env.lens_type;
-        lens_per_mm = mf_runtime_host_env.lens_per_mm;
-        if (pdaf_rc == 0) {
-            dir_raw   = mf_runtime_host_env.dir_raw;
-            in_focus  = mf_runtime_host_env.in_focus;
-            defocus   = mf_runtime_host_env.defocus_signed;
-            thresh    = (mf_runtime_host_env.thresh > 0) ? mf_runtime_host_env.thresh
-                                                         : Z8_MF_PDAF_DEFAULT_THRESH;
-            sample_ms = now_ms;
-            cycle_seq = ++mf_host_fallback_seq;
-            got_pdaf  = 1;
-        }
-#endif
-    } else {
-        /* Transient writer contention (-1): read live lens classification without resetting
-         * Trap Focus or filter state; reuse mf_cached_snap cleanly below. */
-#ifndef V71R7_HOST_TEST
-        lens_type   = *(const volatile uint32_t *)(uintptr_t)Z8_DRAM_NONCPU_LENS_VA;
-        lens_per_mm = *(const volatile int32_t *)(uintptr_t)(Z8_DRAM_MF_CAMERA_VA + Z8_MF_CAM_PER_MM_OFF);
-#else
-        lens_type   = mf_runtime_host_env.lens_type;
-        lens_per_mm = mf_runtime_host_env.lens_per_mm;
-#endif
-    }
-
-    if (pdaf_rc >= 0) {
-        mf_confirm_update_trap_state(&mf_confirm_gate_state, in_focus, dir_raw, now_ms);
-    }
+    /* Step 1: Full-rate (5 ms poll) synchronous PDAF ingestion BEFORE any HUD present
+     * throttle so zero 60/120 Hz PDAF cycles are ever dropped by the 30 Hz display cadence. */
+    mf_ingest_pdaf_tick(wk, now_ms);
 
     if (!guide_on && !sharp_on && !nr_always) {
-        mf_last_guide_tok = 0u;
-        mf_last_sharp_tok = 0u;
+        wk->last_guide_tok = 0u;
+        wk->last_sharp_tok = 0u;
         return 0u;
     }
 
+    /* Step 2: Decoupled display cadence — 8 ms coalesce for Plane-3 focus-box moves
+     * or direction state changes (instant green lock), steady 30 Hz (33 ms) for angle
+     * easing and Layer 0 sharpness sampling (avoids global GUI mutex contention). */
     uint8_t cam_pose = mf_read_cam_pose();
+    uint32_t p3_seq0 = __atomic_load_n(&mf_plane3_slots[0].seq, __ATOMIC_ACQUIRE);
+    uint32_t p3_seq1 = __atomic_load_n(&mf_plane3_slots[1].seq, __ATOMIC_ACQUIRE);
+    int p3_moved = (((p3_seq0 & 1u) == 0u && p3_seq0 != wk->last_p3_seq[0]) ||
+                    ((p3_seq1 & 1u) == 0u && p3_seq1 != wk->last_p3_seq[1])) ? 1 : 0;
+    uint8_t tdir = wk->target_snap.valid ? (uint8_t)wk->target_snap.dir : (uint8_t)MF_GUIDE_DIR_NONE;
+    int dir_changed = (wk->disp_init && (tdir != wk->disp_dir || guide_on != wk->disp_style)) ? 1 : 0;
+    int pose_changed = (wk->has_poll && cam_pose != wk->last_cam_pose) ? 1 : 0;
+
+    if (wk->has_poll && wk->last_vw == (uint16_t)vw && wk->last_vh == (uint16_t)vh && !pose_changed) {
+        uint32_t dt_poll = mf_elapsed_ms(now_ms, wk->last_poll_ms);
+        uint32_t dt_move = mf_elapsed_ms(now_ms, wk->last_move_ms);
+        if (p3_moved || dir_changed) {
+            if (dt_move < MF_HUD_MOVE_COALESCE_MS) {
+                if (out_sharp_status) *out_sharp_status = wk->last_sharp_tok;
+                return wk->last_guide_tok;
+            }
+        } else if (dt_poll < MF_HUD_THROTTLE_MS) {
+            if (out_sharp_status) *out_sharp_status = wk->last_sharp_tok;
+            return wk->last_guide_tok;
+        }
+    }
+    if ((p3_seq0 & 1u) == 0u) wk->last_p3_seq[0] = p3_seq0;
+    if ((p3_seq1 & 1u) == 0u) wk->last_p3_seq[1] = p3_seq1;
+    wk->last_move_ms = now_ms;
+    if ((!p3_moved && !dir_changed) || !wk->has_poll ||
+        mf_elapsed_ms(now_ms, wk->last_poll_ms) >= MF_HUD_THROTTLE_MS) {
+        wk->last_poll_ms = now_ms;
+    }
+    wk->last_vw       = (uint16_t)vw;
+    wk->last_vh       = (uint16_t)vh;
+    wk->last_cam_pose = cam_pose;
+    wk->has_poll      = 1u;
+
     uint16_t bx = 0u, by = 0u, bw = 0u, bh = 0u;
     mf_resolve_focus_box((uint16_t)vw, (uint16_t)vh, cam_pose, &bx, &by, &bw, &bh);
 
     /* Layer 0 sharpness sampling exclusively feeds the Sharpness Indicator bar. */
     if (sharp_on &&
-        (!mf_has_sharp_sample || mf_elapsed_ms(now_ms, mf_last_sharp_ms) >= MF_HUD_THROTTLE_MS)) {
+        (!wk->has_sharp_sample || mf_elapsed_ms(now_ms, wk->last_sharp_ms) >= MF_HUD_THROTTLE_MS)) {
         mf_sample_l0_y_plane(bx, by, bw, bh, (uint16_t)vw, (uint16_t)vh, cam_pose, now_ms);
-        mf_last_sharp_ms = now_ms;
-        mf_has_sharp_sample = 1u;
+        wk->last_sharp_ms = now_ms;
+        wk->has_sharp_sample = 1u;
     }
 
-    mf_guide_snapshot_t snap;
-    if (pdaf_rc < 0) {
-        /* Contended read: hold previous stabilized snapshot without resetting filter. */
-        snap = mf_cached_snap;
-    } else if (got_pdaf) {
-        mf_signal_eval_route_b_sync(&mf_filter, cycle_seq, dir_raw, in_focus,
-                                    defocus, thresh, sample_ms, now_ms, &snap);
-    } else {
-        mf_signal_reset(&mf_filter);
-        snap.dir          = MF_GUIDE_DIR_NONE;
-        snap.spread_q8    = 230u;
-        snap.source_mode  = 1u;
-        snap.valid        = 0u;
-        snap.timestamp_ms = now_ms;
-    }
+    mf_guide_snapshot_t snap = wk->target_snap;
+    snap.theta_q4 = mf_step_display_easing(wk, guide_on, tdir, now_ms);
 
-    if (!snap.valid || snap.dir == MF_GUIDE_DIR_NONE) {
-        /* Searching / out of range: keep Focus Guide continuously visible in neutral gray. */
-        snap.dir = MF_GUIDE_DIR_NONE;
-        snap.spread_q8 = 230u;
-        snap.valid = 0u;
-    }
-
-    uint8_t eff_ring_dir = mf_resolve_effective_ring_dir(lens_type, lens_per_mm);
+    uint8_t eff_ring_dir = mf_resolve_effective_ring_dir(wk->last_lens_type, wk->last_lens_per_mm);
 
     mf_hud_input_t in;
     in.screen_w     = (uint16_t)vw;
@@ -853,8 +964,8 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
     in.ring_dir     = eff_ring_dir;
     in.nr_always    = nr_always;
 
-    mf_cached_in = in;
-    mf_cached_snap = snap;
+    wk->cached_in = in;
+    wk->cached_snap = snap;
 
     /* Always visible in MF mode whenever guide_on is 1 (Canon) or 2 (Turn Hint). */
     uint32_t guide_tok = 0u;
@@ -866,18 +977,18 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
     }
 
     uint32_t sharp_tok = 0u;
-    int show_bar = (sharp_on && mf_meter.valid) ? 1 : 0;
+    int show_bar = (sharp_on && wk->meter.valid) ? 1 : 0;
     int show_nr  = (show_bar || nr_always) ? 1 : 0;
     if (show_bar || show_nr) {
         mf_hud_input_t sin = in;
         sin.sharp_on = (uint8_t)show_bar;
         sin.guide_on = 0u;
         sin.box_x = 0u; sin.box_y = 0u; sin.box_w = 0u; sin.box_h = 0u;
-        sharp_tok = mf_hud_dirty_hash(&sin, NULL, &mf_meter) | 1u;
+        sharp_tok = mf_hud_dirty_hash(&sin, NULL, &wk->meter) | 1u;
     }
 
-    mf_last_guide_tok = guide_tok;
-    mf_last_sharp_tok = sharp_tok;
+    wk->last_guide_tok = guide_tok;
+    wk->last_sharp_tok = sharp_tok;
     if (out_sharp_status) *out_sharp_status = sharp_tok;
     return guide_tok;
 }
@@ -885,17 +996,17 @@ uint32_t z8_mf_confirm_overlay_poll(uint32_t vw, uint32_t vh, uint32_t *out_shar
 int z8_mf_confirm_overlay_compose_guide(uint32_t vw, uint32_t vh, uint8_t *buf, uint32_t cap,
                                         uint16_t out_rect[4], uint32_t *out_bytes)
 {
-    if (!mf_last_guide_tok || vw != mf_cached_in.screen_w || vh != mf_cached_in.screen_h) {
+    if (!mf_wk.last_guide_tok || vw != mf_wk.cached_in.screen_w || vh != mf_wk.cached_in.screen_h) {
         return 0;
     }
-    return mf_hud_compose_guide_sprite(&mf_cached_in, &mf_cached_snap, buf, cap, out_rect, out_bytes);
+    return mf_hud_compose_guide_sprite(&mf_wk.cached_in, &mf_wk.cached_snap, buf, cap, out_rect, out_bytes);
 }
 
 int z8_mf_confirm_overlay_compose_sharp(uint32_t vw, uint32_t vh, uint8_t *buf, uint32_t cap,
                                         uint16_t out_rect[4], uint32_t *out_bytes)
 {
-    if (!mf_last_sharp_tok || vw != mf_cached_in.screen_w || vh != mf_cached_in.screen_h) {
+    if (!mf_wk.last_sharp_tok || vw != mf_wk.cached_in.screen_w || vh != mf_wk.cached_in.screen_h) {
         return 0;
     }
-    return mf_hud_compose_sharp_sprite(&mf_cached_in, &mf_meter, buf, cap, out_rect, out_bytes);
+    return mf_hud_compose_sharp_sprite(&mf_wk.cached_in, &mf_wk.meter, buf, cap, out_rect, out_bytes);
 }

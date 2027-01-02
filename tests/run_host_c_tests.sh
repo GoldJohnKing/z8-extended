@@ -1091,6 +1091,38 @@ PY
   "$ROOT/core/runtime/features/z8_features.c" \
   "${GC_LD_FLAGS[@]}" -o "$TMPDIR_TESTS/test_z8ui_features_host"
 "$TMPDIR_TESTS/test_z8ui_features_host"
+(cd "$ROOT" && python3 -B - "$TMPDIR_TESTS/features_bp_subpage.c") <<'PY'
+import sys
+from pathlib import Path
+from core.pipeline import features, zone
+manifests = zone.load_manifests(Path('.'))
+Path(sys.argv[1]).write_text(features.generate_c(['burst-precapture'], manifests, max_root_rows=20), encoding='utf-8')
+PY
+"$CC" "${ASAN_FLAGS[@]}" "-Dsection(x)=unused" -DTEST_Z8UI_BURST_SUBPAGE=1 -ffunction-sections -fdata-sections \
+  -I"$ROOT/core/include" \
+  -I"$ROOT/core/display/include" \
+  -I"$ROOT/core/font/include" \
+  -I"$ROOT/core/layer0" \
+  -I"$ROOT/core/runtime/ext_menu" \
+  -I"$ROOT/core/ui" \
+  -I"$ROOT/modules/c64-slots/src" \
+  -I"$ROOT/modules/sq-video/src" \
+  -I"$ROOT/modules/filmsim-hdf/src/include" \
+  -I"$ROOT/modules/live-photo/src/ui" \
+  -I"$ROOT/modules/ai-af" \
+  -I"$ROOT/modules/ai-af/include" \
+  -I"$ROOT/modules/face-priority" \
+  -I"$ROOT/modules/face-priority/include" \
+  -I"$ROOT/modules/face-priority/integration" \
+  -I"$ROOT/modules/face-priority/reid_engine" \
+  -I"$ROOT/modules/face-priority/ui" \
+  "$ROOT/tests/test_z8ui_features_host.c" \
+  "$ROOT/core/ui/z8_ui.c" \
+  "$ROOT/core/ui/root_page.c" \
+  "$TMPDIR_TESTS/features_bp_subpage.c" \
+  "$ROOT/core/runtime/features/z8_features.c" \
+  "${GC_LD_FLAGS[@]}" -o "$TMPDIR_TESTS/test_z8ui_features_host_bp"
+"$TMPDIR_TESTS/test_z8ui_features_host_bp"
 
 echo "Host ASan+UBSan: Z8UI LiveView release-pending transition & shared font init retry (test_z8ui_lifecycle_host.c)"
 "$CC" "${ASAN_FLAGS[@]}" -DV71R7_HOST_TEST=1 \

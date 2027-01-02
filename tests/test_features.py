@@ -71,8 +71,7 @@ class CheckTests(unittest.TestCase):
 
     def test_row(self):
         self.refused('^row 2 needs title, help and either key with choices or show$', *(self.rows(MODE, r) for r in (
-            'text', without(EXTRA, 'title'), without(EXTRA, 'help'), without(EXTRA, 'key'), {**EXTRA, 'show': 'f'}, {**STATUS, 'choices': ['a', 'b']},
-            {**EXTRA, 'rows': []})))
+            'text', without(EXTRA, 'title'), without(EXTRA, 'help'), without(EXTRA, 'key'), {**EXTRA, 'show': 'f'}, {**STATUS, 'choices': ['a', 'b']})))
         self.refused('^row 1: other is not a config value$', self.rows({**MODE, 'key': 'other'}))
         self.refused('^menu: mode is not a config value$', {'config': {**CONFIG, 'values': CONFIG['values'][1:]}, 'menu': MODE})
         self.refused('^row 1: mode needs one text for each value from 0 to 2$', *(self.rows(r) for r in (
@@ -191,6 +190,26 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual([self.numbers(t) for t in texts], [n for _, _, n in cases])
         self.compile(*texts)
 
+    def test_nested_subpages(self):
+        bp = MANIFESTS['burst-precapture']
+        self.assertEqual(features.check(bp), [])
+        self.assertEqual(len(bp['menu']['rows']), 3)
+        self.assertEqual([len(r.get('rows', ())) for r in bp['menu']['rows']], [0, 4, 8])
+        all_en = {t['en'] for t in features.texts(bp)}
+        self.assertTrue({'CL/CH Pre-Capture', 'CH Speeds', 'CL Speeds', 'CH 20 fps', 'CL 1 fps'} <= all_en)
+        self.compile(self.tables(['burst-precapture'], MANIFESTS))
+
+        cfg = {'magic': 'SUB1', 'apply': 'sub_apply', 'values': [{'key': 'a', 'max': 1}]}
+        leaf = {'title': 'Leaf', 'help': 'Leaf help', 'key': 'a'}
+        bad_empty = {'config': cfg, 'menu': {'title': 'Top', 'help': 'Top help', 'rows': [{'title': 'Sub', 'help': 'Sub help', 'rows': []}]}}
+        bad_key = {'config': cfg, 'menu': {'title': 'Top', 'help': 'Top help', 'rows': [{'title': 'Sub', 'help': 'Sub help', 'key': 'a', 'rows': [leaf]}]}}
+        bad_many = {'config': cfg, 'menu': {'title': 'Top', 'help': 'Top help', 'rows': [{'title': 'Sub', 'help': 'Sub help', 'rows': [leaf] * (features.MAX_ROWS + 1)}]}}
+        bad_deep = {'config': cfg, 'menu': {'title': 'Top', 'help': 'Top help', 'rows': [{'title': 'Sub', 'help': 'Sub help', 'rows': [{'title': 'Deep', 'help': 'Deep help', 'rows': [leaf]}]}]}}
+        self.assertTrue(features.check(bad_empty))
+        self.assertTrue(features.check(bad_key))
+        self.assertTrue(features.check(bad_many))
+        self.assertTrue(features.check(bad_deep))
+
     def test_modules_with_a_menu_come_first(self):
         manifests = {'settings': {'config': CONFIG}, 'menu': {'menu': STATUS}, 'both': {'config': {**CONFIG, 'magic': 'BOT1'}, 'menu': MODE}}
         text = self.tables(list(manifests), manifests)
@@ -204,11 +223,11 @@ class GenerateTests(unittest.TestCase):
         self.assertTrue(entry.startswith('{demo_apply, '), entry)
         self.assertTrue(entry.endswith(f', 3, {magic:#x}u, "DEMO", 2, {{2, 1}}}},'), entry)
         # A page without `show` tells whether any setting differs from stock.
-        self.assertIn(', NULL, 255, 0, 0}, ', entry)
+        self.assertIn(', NULL, NULL, 0, 255, 0, 0}, ', entry)
         self.assertIn('u"one\\ntwo"', text)
         rows = re.findall(r'^    \{\{t.*\}', text, re.MULTILINE)
-        self.assertEqual([r.rsplit('}, ', 1)[1] for r in rows], [f'{c}, NULL, {v}, {n}, {switch}}}' for c, v, n, switch in (('c0', 0, 3, 0), ('c1', 1, 2, 1))]
-                         + ['NULL, demo_status, 0, 0, 0}'])
+        self.assertEqual([r.rsplit('}, ', 1)[1] for r in rows], [f'{c}, NULL, NULL, 0, {v}, {n}, {switch}}}' for c, v, n, switch in (('c0', 0, 3, 0), ('c1', 1, 2, 1))]
+                         + ['NULL, demo_status, NULL, 0, 0, 0, 0}'])
         self.assertEqual(re.findall(r'\{Z8_EVENT_(\w+), (\w+)\}', text), [('CARD', 'demo_card'), ('TICK', 'demo_tick')])
 
     def test_events_follow_the_order_of_the_modules(self):

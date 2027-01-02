@@ -29,8 +29,34 @@ class MfFocusModuleTests(unittest.TestCase):
         self.assertEqual(features.check_all(manifests), [])
         self.assertEqual(manifests['mf-confirm']['config']['magic'], 'ZMF1')
         self.assertEqual(manifests['focus-distance']['config']['magic'], 'ZFD1')
-        self.assertEqual(manifests['mf-confirm']['exports'], ['z8_mf_confirm_get_state'])
-        self.assertEqual(manifests['mf-confirm']['absent'], {'z8_mf_confirm_get_state': 0})
+        self.assertEqual(
+            manifests['mf-confirm']['exports'],
+            [
+                'z8_mf_confirm_get_state',
+                'z8_mf_confirm_overlay_built',
+                'z8_mf_confirm_overlay_poll',
+                'z8_mf_confirm_overlay_compose_guide',
+                'z8_mf_confirm_overlay_compose_sharp',
+            ],
+        )
+        self.assertEqual(
+            manifests['mf-confirm']['absent'],
+            {
+                'z8_mf_confirm_get_state': 0,
+                'z8_mf_confirm_overlay_built': 0,
+                'z8_mf_confirm_overlay_poll': 0,
+                'z8_mf_confirm_overlay_compose_guide': 0,
+                'z8_mf_confirm_overlay_compose_sharp': 0,
+            },
+        )
+        self.assertEqual(
+            manifests['focus-distance']['exports'],
+            [
+                'z8_focus_distance_overlay_built',
+                'z8_focus_distance_overlay_poll',
+                'z8_focus_distance_overlay_compose',
+            ],
+        )
 
     def test_mf_confirm_hook_sites_disjoint_and_valid(self):
         manifests = zone.load_manifests(REPO_ROOT)

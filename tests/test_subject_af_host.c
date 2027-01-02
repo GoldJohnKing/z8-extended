@@ -237,7 +237,7 @@ static void test_show_callbacks(void)
     v[SAF_VAL_PHOTO_DYN_S] = 1u;
     v[SAF_VAL_VIDEO_AUTO] = 1u; /* disabled */
     z8_subject_af_show_root(v, buf);
-    assert(strcmp(buf, "On (P2 V1)") == 0);
+    assert(strcmp(buf, "On") == 0);
     z8_subject_af_show_photo(v, buf);
     assert(strcmp(buf, "8/10") == 0);
     z8_subject_af_show_video(v, buf);

@@ -15,6 +15,11 @@
 
 .equ SAF_LEVER_VA,         0xA03D7C94C /* u32: 0=Photo, non-zero=Video */
 .equ SAF_DYN_SIZE_VA,      0xA03D48524 /* u32: 0=Dyn-S, 1=Dyn-M, 2=Dyn-L */
+.equ SAF_FOCUS_STATE_VA,   0xA0282B610 /* u32: stock AF focus state (0..12; 3/8=in-focus) */
+.equ SAF_STYLE_TABLE_VA,   0x42AC0508  /* stock 2D style table (0x40386398..0x403863B8) */
+.equ SAF_FOCUS_STATES,     13
+.equ SAF_STYLE_STRIDE,     0xA8
+.equ SAF_STYLE_SUBJ_OFF,   0x88
 
 .equ SAF_ACTIVE_BIT,       31
 .equ SAF_PHOTO_SINGLE_BIT, 12
@@ -442,8 +447,20 @@ ENTRY z8_saf_frame_dynamic
     lsr     w16, w16, w8
     tbz     w16, #0, 1f
     ldr     w23, [x20, #R_STYLE]
-    mov     w8, #SUBJECT_STYLE
-    str     w8, [x20, #R_STYLE]
+    /* Match stock Wide/Single primary subject-box color (0x40386398..0x403863B8):
+     * style = *(u32 *)(0x42AC0508 + fs * 0xA8 + 0x88) where fs = *(u32 *)0xA0282B610.
+     * Turns green on focus lock (fs=3/8 -> style=2) and falls back to 5 if OOB. */
+    LOAD_DRAM32 w8, x8, SAF_FOCUS_STATE_VA
+    cmp     w8, #SAF_FOCUS_STATES
+    b.hs    2f
+    movz    x9, #(SAF_STYLE_TABLE_VA & 0xFFFF)
+    movk    x9, #((SAF_STYLE_TABLE_VA >> 16) & 0xFFFF), lsl #16
+    mov     w16, #SAF_STYLE_STRIDE
+    madd    x8, x8, x16, x9
+    ldr     w8, [x8, #SAF_STYLE_SUBJ_OFF]
+    b       3f
+2:  mov     w8, #SUBJECT_STYLE
+3:  str     w8, [x20, #R_STYLE]
     mov     x0, x20
     mov     w1, w22
     mov     w2, #SUBJECT_KIND

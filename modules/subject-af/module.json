@@ -98,9 +98,9 @@
   "menu": {
     "title": {
       "en": "Subject AF",
-      "sc": "主体识别区域",
-      "tc": "主體識別區域",
-      "ja": "被写体検出エリア"
+      "sc": "主体识别开关",
+      "tc": "主體識別開關",
+      "ja": "被写体検出スイッチ"
     },
     "help": {
       "en": "Control subject detection per AF-area\nmode for photo and video.",
@@ -120,8 +120,8 @@
         },
         "help": {
           "en": "Turn custom AF-area control on or off.\nOff keeps saved choices and restores\nstock camera behaviour.",
-          "sc": "开启或关闭自定义主体识别区域。\n关闭时保留已设选项，并恢复原厂\n默认行为。",
-          "tc": "開啟或關閉自訂主體識別區域。\n關閉時保留已設選項，並恢復原廠\n預設行為。",
+          "sc": "开启或关闭自定义主体识别开关。\n关闭时保留已设选项，并恢复原厂\n默认行为。",
+          "tc": "開啟或關閉自訂主體識別開關。\n關閉時保留已設選項，並恢復原廠\n預設行為。",
           "ja": "カスタム制御の有効/無効を切り替え\nます。OFF でも設定を保持し、純正\n動作に戻ります。"
         }
       },

@@ -214,7 +214,7 @@ int main(void) {
             out = subprocess.check_output([str(exe)], text=True)
             self.assertIn('SCHEME_A_UI_OK', out)
 
-    def test_bird_menu_disables_dead_rows_under_subject_af(self):
+    def test_bird_menu_retired_area_rows(self):
         clang = find_tool('clang')
         if not clang:
             self.skipTest('clang not found')
@@ -225,20 +225,17 @@ int main(void) {
 #include "z8_features.h"
 int main(void) {
     struct z8_bird_options o = {0};
+    assert(Z8_BIRD_ROWS == 9u);
+    assert(sizeof(o) == 70u);
     assert(!z8_bird_key_there(Z8_BIRD_KEY_SINGLE));
     assert(!z8_bird_key_there(Z8_BIRD_KEY_DYNAMIC));
     assert(z8_bird_key_there(Z8_BIRD_KEY_3D));
-    /* ROW_SINGLE (4) and ROW_DYNAMIC (5) are read-only "Subject AF" and pressing is a no-op */
-    assert(z8_bird_menu_switch(&o, 4u) == Z8_BIRD_ROW_CHOICE);
-    assert(z8_bird_menu_switch(&o, 5u) == Z8_BIRD_ROW_CHOICE);
-    const Z8Text *v4 = z8_bird_menu_value(&o, 4u);
-    const Z8Text *v5 = z8_bird_menu_value(&o, 5u);
-    assert(v4 == v5 && v4->en[0] == 'S' && v4->en[7] == ' ');
-    uint8_t before = o.switches;
+    /* Row 4 is now 3D-tracking (default ON), toggling Z8_BIRD_3D_OFF cleanly. */
+    assert(z8_bird_menu_switch(&o, 4u) == 1);
     z8_bird_menu_press(&o, 4u);
-    z8_bird_menu_press(&o, 5u);
-    assert(o.switches == before);
-    puts("BIRD_MENU_SUBJECT_AF_OK");
+    assert(z8_bird_menu_switch(&o, 4u) == 0);
+    assert(o.switches == Z8_BIRD_3D_OFF);
+    puts("BIRD_MENU_RETIRED_OK");
     return 0;
 }
 '''
@@ -248,14 +245,14 @@ int main(void) {
             exe = tdp / 'bird_menu_saf'
             subprocess.run([
                 clang, '-std=c11', '-O1', '-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
-                '-Wall', '-Wextra', '-Werror', '-DZ8_SUBJECT_AF=1',
+                '-Wall', '-Wextra', '-Werror',
                 f'-I{REPO_ROOT / "core/include"}',
                 str(REPO_ROOT / 'modules/bird-af/bird_menu.c'),
                 str(tdp / 'harness.c'),
                 '-o', str(exe),
             ], check=True)
             out = subprocess.check_output([str(exe)], text=True)
-            self.assertIn('BIRD_MENU_SUBJECT_AF_OK', out)
+            self.assertIn('BIRD_MENU_RETIRED_OK', out)
 
 
 if __name__ == '__main__':

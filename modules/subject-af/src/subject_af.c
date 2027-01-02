@@ -131,20 +131,8 @@ static uint32_t append_u32(char *dst, uint32_t pos, uint32_t cap, uint32_t v)
 
 void z8_subject_af_show_root(const uint8_t *values, char out[Z8_FEATURE_TEXT])
 {
-    if (!values || !values[SAF_VAL_ENABLE]) {
-        append_str(out, 0u, Z8_FEATURE_TEXT, "Off");
-        return;
-    }
-    uint32_t p_diff = count_bits11(photo_mask_from(values) ^ SAF_PHOTO_STOCK_MASK);
-    uint32_t v_diff = count_bits11(video_mask_from(values) ^ SAF_VIDEO_STOCK_MASK);
-    uint32_t pos = append_str(out, 0u, Z8_FEATURE_TEXT, "On");
-    if (p_diff || v_diff) {
-        pos = append_str(out, pos, Z8_FEATURE_TEXT, " (P");
-        pos = append_u32(out, pos, Z8_FEATURE_TEXT, p_diff);
-        pos = append_str(out, pos, Z8_FEATURE_TEXT, " V");
-        pos = append_u32(out, pos, Z8_FEATURE_TEXT, v_diff);
-        (void)append_str(out, pos, Z8_FEATURE_TEXT, ")");
-    }
+    (void)append_str(out, 0u, Z8_FEATURE_TEXT,
+                     (values && values[SAF_VAL_ENABLE]) ? "On" : "Off");
 }
 
 void z8_subject_af_show_photo(const uint8_t *values, char out[Z8_FEATURE_TEXT])

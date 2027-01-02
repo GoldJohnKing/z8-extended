@@ -1755,8 +1755,7 @@ SECTIONS {
         *([] if plan.get('bird_af_enabled') else [REPO_ROOT / 'modules/bird-af/stub/bird_af_stub.c']),
     ]
     bird_spaf = ['-DZ8_SPAF'] if bird_af_has_spaf(plan, bird_spaf_gates) else []
-    bird_subject = ['-DZ8_SUBJECT_AF'] if 'subject-af' in plan['enabled_modules'] else []
-    bird_ui = ['-DZ8_BIRD_AF', *bird_spaf, *bird_subject] if plan.get('bird_af_enabled') else []       # rows of modules/bird-af in the menu and in the list of f2
+    bird_ui = ['-DZ8_BIRD_AF', *bird_spaf] if plan.get('bird_af_enabled') else []       # rows of modules/bird-af in the menu and in the list of f2
     for src_p in ext_c_srcs:
         o = obj / f'v71nf_ext_{src_p.name}.o'
         ext_objs.append(o)
@@ -1931,7 +1930,7 @@ SECTIONS {
     # Public callbacks take only integer and pointer arguments. Keep strict
     # alignment on the uncached planes and preserve every FP rounding point.
     bird_objs: list[Path] = []
-    bird_common = [f for f in aio_common if f != '-std=c11'] + ['-std=gnu17', *bird_spaf, *bird_subject]
+    bird_common = [f for f in aio_common if f != '-std=c11'] + ['-std=gnu17', *bird_spaf]
     bird_uflags = ['-Oz', '-mgeneral-regs-only', '-mabi=aapcs-soft',
                    '-ffp-contract=off', '-fno-math-errno', '-fomit-frame-pointer']
     for name in BIRD_AF_UNITS if plan.get('bird_af_enabled') else ():

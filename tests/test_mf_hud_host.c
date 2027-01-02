@@ -14,6 +14,8 @@ typedef struct {
     uint32_t now_ms;
     uint32_t mf_mode;
     uint32_t lens_type;
+    int32_t  lens_per_mm;
+    uint8_t  f8_reverse_ring;
     uint32_t dir_raw;
     uint8_t  in_focus;
     int32_t  defocus_signed;
@@ -99,10 +101,12 @@ static void test_canon_and_turn_hint_styles_and_ring_linkage(void)
     assert(mf_hud_compose_guide_sprite(&in, &snap, buf_a, sizeof(buf_a), rect_a, &bytes_a) == 1);
     assert(sprite_has_rgb(buf_a, bytes_a, 0xAAu, 0xB2u, 0xBAu, 240) == 1);
 
-    /* 2. Mode 2 (Focus Ring Turn Hint): linked to ring_dir (N vs R flips orange left/right) */
+    /* 2. Mode 2 (Focus Ring Turn Hint): linked to effective ring_dir (0=N, 1=R).
+     * Nikon native standard (N): clockwise = focus farther, CCW = focus closer.
+     * Front-focused (NEAR, need farther) -> turn clockwise -> LEFT arrow highlights ORANGE! */
     in.guide_on = MF_GUIDE_STYLE_TURN_HINT;
     in.ring_dir = 0u; /* Nikon standard (N) */
-    snap.dir = MF_GUIDE_DIR_FAR; /* Back-focused -> need closer -> turn_right=1 -> LEFT arrow orange! */
+    snap.dir = MF_GUIDE_DIR_NEAR; /* Front-focused -> need farther -> turn CW -> LEFT arrow orange! */
     snap.valid = 1u; snap.spread_q8 = 200u;
     assert(mf_hud_compose_guide_sprite(&in, &snap, buf_a, sizeof(buf_a), rect_a, &bytes_a) == 1);
 
@@ -121,8 +125,8 @@ static void test_canon_and_turn_hint_styles_and_ring_linkage(void)
     }
     assert(orange_left > 20u && orange_right == 0u);
 
-    /* Flip ring_dir=1 (R) -> same FAR optical error now highlights RIGHT arrow orange! */
-    in.ring_dir = 1u;
+    /* Back-focused (FAR, need closer) under Nikon N -> turn CCW -> RIGHT arrow orange! */
+    snap.dir = MF_GUIDE_DIR_FAR;
     assert(mf_hud_compose_guide_sprite(&in, &snap, buf_b, sizeof(buf_b), rect_b, &bytes_b) == 1);
     memcpy(&hdr, buf_b, sizeof(hdr));
     pix = buf_b + hdr.pixels;
@@ -137,6 +141,30 @@ static void test_canon_and_turn_hint_styles_and_ring_linkage(void)
         }
     }
     assert(orange_right > 20u && orange_left == 0u);
+
+    /* Flip ring_dir=1 (R) -> same FAR optical error now needs CW -> LEFT arrow orange! */
+    in.ring_dir = 1u;
+    assert(mf_hud_compose_guide_sprite(&in, &snap, buf_b, sizeof(buf_b), rect_b, &bytes_b) == 1);
+    memcpy(&hdr, buf_b, sizeof(hdr));
+    pix = buf_b + hdr.pixels;
+    orange_left = 0u; orange_right = 0u;
+    for (uint32_t y = 0u; y < hdr.height; ++y) {
+        for (uint32_t x = 0u; x < hdr.width; ++x) {
+            uint32_t o = (y * hdr.width + x) * 4u;
+            if (pix[o] == 0xF5u && pix[o + 1u] == 0x9Eu && pix[o + 2u] == 0x0Bu && pix[o + 3u] == 0xFFu) {
+                if (x < hdr.width / 2u) ++orange_left;
+                else ++orange_right;
+            }
+        }
+    }
+    assert(orange_left > 20u && orange_right == 0u);
+
+    /* Integer-degree dirty hash alignment: sub-degree spread delta keeping same theta
+     * must produce the exact same mf_hud_dirty_hash! */
+    mf_guide_snapshot_t sa = snap, sb = snap;
+    sa.spread_q8 = 100u;
+    sb.spread_q8 = 101u; /* Both map to identical integer theta (31 deg) in Turn Hint */
+    assert(mf_hud_dirty_hash(&in, &sa, NULL) == mf_hud_dirty_hash(&in, &sb, NULL));
 
     /* Edge-clipped focus box near top-left corner stays in bounds and passes fx_scene_validate */
     in.box_x = 10u; in.box_y = 10u; in.box_w = 36u; in.box_h = 40u;
@@ -156,26 +184,32 @@ static void test_canon_and_turn_hint_styles_and_ring_linkage(void)
 
 static void test_plane3_box_observer_and_runtime_lifecycle(void)
 {
-    static uint8_t ybuf[256 * 256];
-    for (uint32_t y = 0u; y < 256u; ++y) {
-        for (uint32_t x = 0u; x < 256u; ++x) {
-            ybuf[y * 256u + x] = (uint8_t)(((x ^ y) & 1u) ? 220u : 20u);
+    /* Use real non-square landscape dimensions (320x214, stride=352 > height)
+     * so rotated (stride, w, h) arguments would immediately fail mf_meter_step! */
+    static uint8_t ybuf[352 * 214];
+    for (uint32_t y = 0u; y < 214u; ++y) {
+        for (uint32_t x = 0u; x < 320u; ++x) {
+            ybuf[y * 352u + x] = (uint8_t)(((x ^ y) & 1u) ? 220u : 20u);
         }
     }
+    extern void mf_runtime_host_reset_slots(void);
+    mf_runtime_host_reset_slots();
     memset(&mf_runtime_host_env, 0, sizeof(mf_runtime_host_env));
     mf_runtime_host_env.system_ready = 1u;
     mf_runtime_host_env.now_ms = 1000u;
     mf_runtime_host_env.mf_mode = 0u;
-    mf_runtime_host_env.lens_type = 2u; /* CPU lens in MF mode */
+    mf_runtime_host_env.lens_type = 3u;     /* Z-mount electronic CPU lens */
+    mf_runtime_host_env.lens_per_mm = 50000;
+    mf_runtime_host_env.f8_reverse_ring = 0u;
     mf_runtime_host_env.dir_raw = Z8_MF_RAW_NONE; /* Searching state */
     mf_runtime_host_env.defocus_signed = Z8_MF_DEFOCUS_INVALID;
-    mf_runtime_host_env.thresh = 100;
+    mf_runtime_host_env.thresh = 8192;
     mf_runtime_host_env.y_plane_ok = 1;
     mf_runtime_host_env.y_plane.seq = 5u;
     mf_runtime_host_env.y_plane.y_va = (uint64_t)(uintptr_t)ybuf;
-    mf_runtime_host_env.y_plane.width = 256u;
-    mf_runtime_host_env.y_plane.height = 256u;
-    mf_runtime_host_env.y_plane.y_stride = 256u;
+    mf_runtime_host_env.y_plane.width = 320u;
+    mf_runtime_host_env.y_plane.height = 214u;
+    mf_runtime_host_env.y_plane.y_stride = 352u;
     mf_runtime_host_env.y_plane_still_valid = 1;
 
     /* Enable Mode 2 (Focus Ring Turn Hint) + Sharpness Bar with master=0 (CPU lens MF) */
@@ -508,6 +542,195 @@ static void test_fast_move_coalesce_and_guide_sprite_cache(void)
     assert(sbuf[sizeof(FxSceneImage) + 0u] == 0u);
 }
 
+static int count_orange_side(const uint8_t *sbuf, int want_left)
+{
+    FxSceneImage hdr;
+    memcpy(&hdr, sbuf, sizeof(hdr));
+    const uint8_t *pix = sbuf + hdr.pixels;
+    int cnt = 0;
+    for (uint32_t y = 0u; y < hdr.height; ++y) {
+        for (uint32_t x = 0u; x < hdr.width; ++x) {
+            uint32_t o = (y * hdr.width + x) * 4u;
+            if (pix[o] == 0xF5u && pix[o + 1u] == 0x9Eu &&
+                pix[o + 2u] == 0x0Bu && pix[o + 3u] == 0xFFu) {
+                if ((want_left && x < hdr.width / 2u) || (!want_left && x >= hdr.width / 2u)) {
+                    ++cnt;
+                }
+            }
+        }
+    }
+    return cnt;
+}
+
+static void test_pdaf_sync_hook_f8_exclusivity_and_noncpu_rangefinder_swap(void)
+{
+    extern void mf_runtime_host_reset_slots(void);
+    mf_runtime_host_reset_slots();
+    memset(&mf_runtime_host_env, 0, sizeof(mf_runtime_host_env));
+    mf_runtime_host_env.system_ready = 1u;
+    mf_runtime_host_env.now_ms = 8000u;
+    mf_runtime_host_env.mf_mode = 0u;
+    mf_runtime_host_env.thresh = 8192;
+
+    static uint8_t fake_cam[0x1200];
+    static uint8_t sbuf[262144];
+    uint16_t r[4];
+    uint32_t bytes = 0u, sharp_st = 0u;
+
+    struct {
+        uintptr_t cam_ptr;
+        uint32_t  verdict;
+        int32_t   defocus;
+    } arg0;
+    arg0.cam_ptr = (uintptr_t)fake_cam;
+    arg0.verdict = 2u;
+    arg0.defocus = 24000; /* +3x thresh -> front-focused (NEAR, need focus farther) */
+
+    /* 1. Non-CPU lens (lens_type=0), master=1, ring_dir=1 (R):
+     *    - *arg_x1 MUST swap 2 (POS) -> 3 (NEG) for Nikon's bottom-left rangefinder arrows!
+     *    - Focus Guide MUST keep raw optical NEAR + apply R once -> RIGHT arrow orange! */
+    memset(fake_cam, 0, sizeof(fake_cam));
+    *(uint32_t *)(fake_cam + Z8_MF_CAM_MF_MODE_OFF)   = 0u; /* MF */
+    *(uint32_t *)(fake_cam + Z8_MF_CAM_LENS_TYPE_OFF) = 0u; /* non-CPU */
+    *(int32_t  *)(fake_cam + Z8_MF_CAM_PER_MM_OFF)    = 0;
+    mf_runtime_host_env.f8_reverse_ring = 0u; /* f8 ignored for non-CPU */
+
+    uint8_t cfg[5] = { 1u, MF_GUIDE_STYLE_TURN_HINT, 0u, 1u, 0u }; /* master=1, TurnHint, R */
+    mf_confirm_apply(cfg);
+
+    uint32_t dir_out = Z8_MF_RAW_POS; /* 2 */
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_out, 1u);
+    assert(dir_out == Z8_MF_RAW_NEG); /* bottom-left arrow flipped 2 -> 3! */
+
+    /* Verify NEG -> POS swap too, while IN_FOCUS (1) and NONE (0) stay untouched */
+    uint32_t dir_neg = Z8_MF_RAW_NEG;
+    arg0.defocus = -24000;
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_neg, 1u);
+    assert(dir_neg == Z8_MF_RAW_POS);
+    uint32_t dir_ok = Z8_MF_RAW_IN_FOCUS;
+    arg0.verdict = 1u; arg0.defocus = 500;
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_ok, 1u);
+    assert(dir_ok == Z8_MF_RAW_IN_FOCUS);
+
+    /* Feed fresh NEAR (POS, +24000) and verify Turn Hint highlights RIGHT (not double-inverted!) */
+    mf_runtime_host_reset_slots();
+    mf_confirm_apply(cfg);
+    arg0.verdict = 2u; arg0.defocus = 24000;
+    dir_out = Z8_MF_RAW_POS;
+    mf_runtime_host_env.now_ms = 8100u;
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_out, 1u);
+    assert(dir_out == Z8_MF_RAW_NEG);
+    assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    assert(count_orange_side(sbuf, 0) > 20 && count_orange_side(sbuf, 1) == 0); /* RIGHT orange */
+
+    /* 2. Electronic Z AF lens (lens_type=3, per_mm=50000):
+     *    - NEVER mutates *arg_x1
+     *    - ALWAYS follows f8 (0=N -> LEFT orange on NEAR), IGNORING menu ring_dir=1 (R)! */
+    *(uint32_t *)(fake_cam + Z8_MF_CAM_LENS_TYPE_OFF) = 3u;
+    *(int32_t  *)(fake_cam + Z8_MF_CAM_PER_MM_OFF)    = 50000;
+    mf_runtime_host_env.f8_reverse_ring = 0u; /* f8 OFF */
+    mf_runtime_host_env.now_ms = 8200u;
+    dir_out = Z8_MF_RAW_POS;
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_out, 1u);
+    assert(dir_out == Z8_MF_RAW_POS); /* Untouched for CPU lens! */
+    assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    assert(count_orange_side(sbuf, 1) > 20 && count_orange_side(sbuf, 0) == 0); /* LEFT orange (f8=OFF) */
+
+    /* Turn f8 ON with menu ring_dir=0 (N) -> Z AF lens MUST follow f8=ON (RIGHT orange on NEAR) */
+    cfg[3] = 0u; /* menu N */
+    mf_confirm_apply(cfg);
+    mf_runtime_host_env.f8_reverse_ring = 1u; /* f8 ON */
+    mf_runtime_host_env.now_ms = 8300u;
+    dir_out = Z8_MF_RAW_POS;
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_out, 1u);
+    assert(dir_out == Z8_MF_RAW_POS);
+    assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    assert(count_orange_side(sbuf, 0) > 20 && count_orange_side(sbuf, 1) == 0); /* RIGHT orange (f8=ON) */
+
+    /* 3. Mechanical Z CPU lens (lens_type=3, per_mm=0) & F-mount (lens_type=1):
+     *    Do NOT honor f8 -> MUST ignore f8=ON and follow menu ring_dir=0 (N -> LEFT orange)! */
+    *(uint32_t *)(fake_cam + Z8_MF_CAM_LENS_TYPE_OFF) = 3u;
+    *(int32_t  *)(fake_cam + Z8_MF_CAM_PER_MM_OFF)    = 0; /* mechanical Z CPU */
+    mf_runtime_host_env.now_ms = 8400u;
+    dir_out = Z8_MF_RAW_POS;
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_out, 1u);
+    assert(dir_out == Z8_MF_RAW_POS); /* non-CPU swap NOT applied to CPU lens */
+    assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    assert(count_orange_side(sbuf, 1) > 20 && count_orange_side(sbuf, 0) == 0); /* LEFT orange (menu N) */
+
+    *(uint32_t *)(fake_cam + Z8_MF_CAM_LENS_TYPE_OFF) = 1u; /* F-mount via FTZ */
+    *(int32_t  *)(fake_cam + Z8_MF_CAM_PER_MM_OFF)    = 50000;
+    mf_runtime_host_env.now_ms = 8500u;
+    dir_out = Z8_MF_RAW_POS;
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_out, 1u);
+    assert(dir_out == Z8_MF_RAW_POS);
+    assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    assert(count_orange_side(sbuf, 1) > 20 && count_orange_side(sbuf, 0) == 0); /* LEFT orange (menu N) */
+
+    /* 4. Static Plane-3 redraw (identical box coords) must NOT trigger fast 8 ms poll! */
+    uint8_t recs[4 * 16];
+    uint8_t af_frame[0x40];
+    memset(af_frame, 0, sizeof(af_frame));
+    *(uint32_t *)(af_frame + 0x00) = 1u;
+    *(int16_t  *)(af_frame + 0x0C) = 1024;
+    *(int16_t  *)(af_frame + 0x0E) = 682;
+    uintptr_t arr_ptr = (uintptr_t)recs;
+    memcpy(af_frame + 0x18, &arr_ptr, sizeof(arr_ptr));
+    *(uint16_t *)(af_frame + 0x20) = 4u;
+    put_p3_rec(recs + 0 * 16, 400, 300, 36, 2, 7u);
+    put_p3_rec(recs + 1 * 16, 400, 300, 2, 40, 7u);
+    put_p3_rec(recs + 2 * 16, 434, 300, 2, 40, 7u);
+    put_p3_rec(recs + 3 * 16, 400, 338, 36, 2, 7u);
+    mf_confirm_plane3_observe_c(1u, af_frame);
+    mf_runtime_host_env.now_ms = 8600u;
+    uint32_t tok_a = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    assert(tok_a != 0u);
+    /* Re-observe same geometry with color flip (7 red -> 2 green), advance +10 ms (< 33 ms),
+     * change PDAF to IN_FOCUS: steady-state 33 ms throttle MUST hold tok_a (not wake at 8 ms)! */
+    put_p3_rec(recs + 0 * 16, 400, 300, 36, 2, 2u);
+    put_p3_rec(recs + 1 * 16, 400, 300, 2, 40, 2u);
+    put_p3_rec(recs + 2 * 16, 434, 300, 2, 40, 2u);
+    put_p3_rec(recs + 3 * 16, 400, 338, 36, 2, 2u);
+    mf_confirm_plane3_observe_c(1u, af_frame);
+    mf_runtime_host_env.now_ms = 8610u;
+    arg0.verdict = 1u; arg0.defocus = 100; dir_out = Z8_MF_RAW_IN_FOCUS;
+    mf_confirm_pdaf_observe_c((uintptr_t)&arg0, (uintptr_t)&dir_out, 1u);
+    uint32_t tok_throttled = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    assert(tok_throttled == tok_a); /* Proves static redraw did NOT bump seq! */
+    /* At +35 ms (>= 33 ms), poll runs and reflects IN_FOCUS cleanly */
+    mf_runtime_host_env.now_ms = 8635u;
+    uint32_t tok_b = z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    assert(tok_b != 0u && tok_b != tok_a);
+
+    /* 5. Stale mf_pdaf_slot (> 350 ms) must NOT leak IN_FOCUS into Trap Focus! */
+    mf_confirm_host_now_ms = 8635u;
+    assert(z8_mf_confirm_get_state(NULL) == MF_TRAP_CONFIRMED);
+    mf_runtime_host_env.now_ms = 9200u; /* +565 ms > 350 ms stale */
+    mf_confirm_host_now_ms = 9200u;
+    (void)z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st);
+    assert(z8_mf_confirm_get_state(NULL) == MF_TRAP_UNKNOWN);
+
+    /* 6. Plane-3 Warm Display palette (20 active vs 24 shadow & 23 gray) + upper-16-bit flags */
+    memset(recs, 0, sizeof(recs));
+    put_p3_rec(recs + 0 * 16, 100, 100, 60, 60, 0x00010018u); /* 24 = Warm shadow -> reject */
+    put_p3_rec(recs + 1 * 16, 800, 500, 60, 60, 0x00020017u); /* 23 = unselected gray -> reject */
+    put_p3_rec(recs + 2 * 16, 300, 200, 40, 2,  0x00030014u); /* 20 = Warm active top */
+    put_p3_rec(recs + 3 * 16, 300, 238, 40, 2,  0x00030014u); /* 20 = Warm active bottom */
+    mf_confirm_plane3_observe_c(1u, af_frame);
+    mf_runtime_host_env.now_ms = 9250u;
+    assert(z8_mf_confirm_overlay_poll(720u, 480u, &sharp_st) != 0u);
+    assert(z8_mf_confirm_overlay_compose_guide(720u, 480u, sbuf, sizeof(sbuf), r, &bytes) == 1);
+    /* Union (300,200,40,40) scaled 1024x682 -> 720x480: center ~(224, 154) */
+    uint32_t wcx = r[0] + r[2] / 2u;
+    uint32_t wcy = r[1] + r[3] / 2u;
+    assert(wcx >= 220u && wcx <= 228u && wcy >= 150u && wcy <= 158u);
+}
+
 int main(void)
 {
     test_bottom_sharpness_placement_and_clear_top();
@@ -515,6 +738,7 @@ int main(void)
     test_plane3_box_observer_and_runtime_lifecycle();
     test_plane3_thin_edges_and_wide_area();
     test_fast_move_coalesce_and_guide_sprite_cache();
+    test_pdaf_sync_hook_f8_exclusivity_and_noncpu_rangefinder_swap();
     test_hud_stock_hif_font_raster();
     printf("PASS: test_mf_hud_host\n");
     return 0;

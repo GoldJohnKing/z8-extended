@@ -68,7 +68,7 @@ typedef struct {
     uint8_t  style;
     uint8_t  is_evf;
     uint8_t  dir;
-    uint8_t  spread;
+    uint8_t  theta;
     uint8_t  ring_dir;
     uint8_t  valid;
     uint8_t  pad[2];
@@ -1006,11 +1006,29 @@ void mf_hud_compute_layout(const mf_hud_input_t *in, mf_hud_layout_t *out)
     out->guide_flipped = 0u;
 }
 
+static uint8_t mf_guide_theta_deg(uint8_t style, uint8_t dir, uint8_t spread)
+{
+    if (dir == MF_GUIDE_DIR_IN_FOCUS) return 0u;
+    if (style == MF_GUIDE_STYLE_TURN_HINT) {
+        if (dir == MF_GUIDE_DIR_NONE) return 58u;
+        uint32_t th = 14u + (((uint32_t)spread * 44u + 127u) / 255u);
+        if (th < 14u) th = 14u;
+        if (th > 58u) th = 58u;
+        return (uint8_t)th;
+    }
+    if (dir == MF_GUIDE_DIR_NONE) return 60u;
+    uint32_t th = 12u + (((uint32_t)spread * 48u + 127u) / 255u);
+    if (th < 12u) th = 12u;
+    if (th > 60u) th = 60u;
+    return (uint8_t)th;
+}
+
 uint32_t mf_hud_dirty_hash(const mf_hud_input_t *in,
                            const mf_guide_snapshot_t *snap,
                            const mf_meter_state_t *meter)
 {
     uint32_t h = 2166136261u;
+    uint8_t style = in ? in->guide_on : 0u;
     if (in) {
         h = (h ^ in->screen_w) * 16777619u;
         h = (h ^ in->screen_h) * 16777619u;
@@ -1026,9 +1044,11 @@ uint32_t mf_hud_dirty_hash(const mf_hud_input_t *in,
         h = (h ^ in->nr_always) * 16777619u;
     }
     if (snap) {
+        uint8_t dir = snap->valid ? (uint8_t)snap->dir : (uint8_t)MF_GUIDE_DIR_NONE;
+        uint8_t th  = mf_guide_theta_deg(style, dir, snap->valid ? snap->spread_q8 : 230u);
         h = (h ^ snap->valid) * 16777619u;
-        h = (h ^ snap->dir) * 16777619u;
-        h = (h ^ (snap->spread_q8 >> 2)) * 16777619u;
+        h = (h ^ dir) * 16777619u;
+        h = (h ^ th) * 16777619u;
     }
     if (meter) {
         h = (h ^ meter->valid) * 16777619u;
@@ -1065,8 +1085,9 @@ int mf_hud_compose_guide_sprite(const mf_hud_input_t *in,
     int32_t lcx = cx - (int32_t)gx;
     int32_t lcy = cy - (int32_t)gy;
 
-    uint8_t dir = (snap && snap->valid) ? snap->dir : MF_GUIDE_DIR_NONE;
+    uint8_t dir    = (snap && snap->valid) ? (uint8_t)snap->dir : (uint8_t)MF_GUIDE_DIR_NONE;
     uint8_t spread = (snap && snap->valid) ? snap->spread_q8 : 230u;
+    uint8_t theta_u8 = mf_guide_theta_deg(in->guide_on, dir, spread);
 
     FxSceneImage hdr = {
         .width = gw, .height = gh, .stride = stride,
@@ -1075,7 +1096,7 @@ int mf_hud_compose_guide_sprite(const mf_hud_input_t *in,
     const uint8_t *hb = (const uint8_t *)&hdr;
 
     /* Fast path: when only focus-box screen coordinates moved (interior move, same
-     * style/direction/spread/local center) and buf still carries our valid header,
+     * style/direction/integer-theta/local center) and buf still carries our valid header,
      * reuse the cached RGBA8 bitmap with zero pixel re-rasterization. */
     if (mf_guide_cache.valid &&
         mf_guide_cache.buf == buf &&
@@ -1086,7 +1107,7 @@ int mf_hud_compose_guide_sprite(const mf_hud_input_t *in,
         mf_guide_cache.style == in->guide_on &&
         mf_guide_cache.is_evf == is_evf &&
         mf_guide_cache.dir == dir &&
-        mf_guide_cache.spread == spread &&
+        mf_guide_cache.theta == theta_u8 &&
         (in->guide_on == MF_GUIDE_STYLE_CANON || mf_guide_cache.ring_dir == in->ring_dir)) {
         int hdr_ok = 1;
         for (uint32_t i = 0u; i < (uint32_t)sizeof(hdr); ++i) {
@@ -1117,9 +1138,7 @@ int mf_hud_compose_guide_sprite(const mf_hud_input_t *in,
         int32_t len_q4     = (is_evf ? 19 : 15) * 16;
         int32_t hw_q4      = (is_evf ? 80 : 64); /* 5.0 px EVF / 4.0 px LCD half-base */
         int32_t gap_q4     = 24;                 /* 1.5 px tip clearance at orbit */
-        int32_t theta      = 12 + (int32_t)(((uint32_t)spread * 48u + 127u) / 255u);
-        if (theta < 12) theta = 12;
-        if (theta > 60) theta = 60;
+        int32_t theta      = (int32_t)theta_u8;
 
         if (dir == MF_GUIDE_DIR_IN_FOCUS) {
             /* Opposed tip-to-tip green pointers at 12 o'clock */
@@ -1190,20 +1209,21 @@ int mf_hud_compose_guide_sprite(const mf_hud_input_t *in,
                                r_tip_q4, r_tip_q4 + len_q4, hw_q4,
                                MF_RGB_SEARCH, 2);
         } else {
-            /* Active directional turn hint linked with ring_dir (0=N, 1=R).
-             * Nikon standard (N): FAR (back-focused) -> twist right to focus closer;
-             *                     NEAR (front-focused) -> twist left to focus farther.
-             * Reversed (R): opposite twist direction.
-             * When turn_right == 1: left arrow highlights ORANGE, right arrow stays WHITE. */
-            int32_t theta = 14 + (int32_t)(((uint32_t)spread * 44u + 127u) / 255u);
-            if (theta < 14) theta = 14;
-            if (theta > 58) theta = 58;
+            /* Active directional turn hint linked with effective ring_dir (0=N, 1=R).
+             * Nikon native standard (N, f8 OFF): viewed from behind the camera,
+             *   clockwise (top->right) = focus farther (infinity),
+             *   counter-clockwise (top->left) = focus closer (MFD).
+             * Therefore:
+             *   NEAR (front-focused, need focus farther): N -> clockwise (turn_cw=1); R -> CCW (0).
+             *   FAR  (back-focused,  need focus closer):  N -> CCW (turn_cw=0);       R -> CW  (1).
+             * Highlight convention: turn_cw == 1 highlights LEFT arrow ORANGE (RIGHT stays WHITE). */
+            int32_t theta = (int32_t)theta_u8;
 
-            int turn_right = (dir == MF_GUIDE_DIR_FAR)
-                             ? ((in->ring_dir == 0u) ? 1 : 0)
-                             : ((in->ring_dir == 0u) ? 0 : 1);
-            uint32_t left_rgb  = turn_right ? MF_RGB_AMBER : MF_RGB_WHITE;
-            uint32_t right_rgb = turn_right ? MF_RGB_WHITE : MF_RGB_AMBER;
+            int turn_cw = (dir == MF_GUIDE_DIR_NEAR)
+                          ? ((in->ring_dir == 0u) ? 1 : 0)
+                          : ((in->ring_dir == 0u) ? 0 : 1);
+            uint32_t left_rgb  = turn_cw ? MF_RGB_AMBER : MF_RGB_WHITE;
+            uint32_t right_rgb = turn_cw ? MF_RGB_WHITE : MF_RGB_AMBER;
 
             draw_aa_radial_tri(pix, gw, gh, lcx, lcy, -theta,
                                r_tip_q4, r_tip_q4 + len_q4, hw_q4,
@@ -1222,7 +1242,7 @@ int mf_hud_compose_guide_sprite(const mf_hud_input_t *in,
     mf_guide_cache.style    = in->guide_on;
     mf_guide_cache.is_evf   = is_evf;
     mf_guide_cache.dir      = dir;
-    mf_guide_cache.spread   = spread;
+    mf_guide_cache.theta    = theta_u8;
     mf_guide_cache.ring_dir = in->ring_dir;
     mf_guide_cache.valid    = 1u;
 

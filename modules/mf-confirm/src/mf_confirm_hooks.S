@@ -57,4 +57,25 @@ mf_confirm_plane3_box_entry:
     ldp  x29, x30, [sp], #32
     b    mf_confirm_plane3_box_entry_next
 
+    /* Site 0x40E11464: replaces bl 0x40E11F70 (sole caller in Z8 C 3.11).
+     * Runs stock 0x40E11F70 first, then synchronously snapshots finalized MF PDAF
+     * cycle state (verdict, defocus_signed, dir_raw, thresh, status) and applies
+     * non-CPU N/R rangefinder arrow linkage to *x1. Preserves w0 return value. */
+    .global mf_confirm_pdaf_entry
+    .type   mf_confirm_pdaf_entry, %function
+mf_confirm_pdaf_entry:
+    stp  x29, x30, [sp, #-48]!
+    mov  x29, sp
+    stp  x0, x1, [sp, #16]
+    movz x16, #0x1F70
+    movk x16, #0x40E1, lsl #16
+    blr  x16
+    str  w0, [sp, #32]
+    mov  w2, w0
+    ldp  x0, x1, [sp, #16]
+    bl   mf_confirm_pdaf_observe_c
+    ldr  w0, [sp, #32]
+    ldp  x29, x30, [sp], #48
+    ret
+
     .ltorg

@@ -17,14 +17,24 @@
 #define Z8_MF_ADMIT_CALL_2_VA         UINT64_C(0x40DAC0D0) /* bl 0x40DEFC30 (0x94010ED8) */
 #define Z8_MF_ADMIT_CALL_3_VA         UINT64_C(0x40DAC6A4) /* bl 0x40DEFC30 (0x94010D63) */
 #define Z8_MF_PLANE3_BOX_SITE_VA      UINT64_C(0x40380A9C) /* b  0x4038171C (0x14000320) */
+#define Z8_MF_RANGEFINDER_CALL_VA     UINT64_C(0x40E11464) /* bl 0x40E11F70 (0x940002C3) */
+#define Z8_MF_RANGEFINDER_FN_VA       UINT64_C(0x40E11F70) /* rangefinder dir_raw writer */
+#define Z8_MF_ROM_GET_SETTING_VA      UINT64_C(0x403EC398) /* uint32_t (*)(uint32_t key) */
+#define Z8_MF_SETTING_F8_REVERSE_RING UINT32_C(0x020017F7) /* Custom Setting f8: 0=Off, 1=On */
 
 /* Disassembly-verified Nikon Z8 C 3.11 DRAM state VAs */
+#define Z8_DRAM_MF_CAMERA_VA          UINT64_C(0x0A038FAAC0) /* Nikon AF camera state struct    */
+#define Z8_MF_CAM_PER_MM_OFF          UINT32_C(0x01A4)       /* int32_t: >=1000 => electronic Z */
+#define Z8_MF_CAM_MF_MODE_OFF         UINT32_C(0x1198)       /* uint32_t: 0=MF, !=0=AF          */
+#define Z8_MF_CAM_LENS_TYPE_OFF       UINT32_C(0x11B4)       /* uint32_t: 0=non-CPU, 1=F, 2/3=Z */
 #define Z8_DRAM_MF_MODE_VA            UINT64_C(0x0A038FBC58) /* uint32_t: 0=MF, !=0=AF          */
 #define Z8_DRAM_NONCPU_LENS_VA        UINT64_C(0x0A038FBC74) /* uint32_t: 0=non-CPU, 1=F, 2/3=Z */
 #define Z8_DRAM_MF_DIR_RAW_VA         UINT64_C(0x0A038FBEDC) /* uint32_t: 0=NONE,1=OK,2=+,3=-,4=BLINK */
 #define Z8_DRAM_MF_IN_FOCUS_VA        UINT64_C(0x0A037DBED0) /* uint8_t:  1=IN_FOCUS, 0=unlocked */
 #define Z8_DRAM_MF_DEFOCUS_SIGNED_VA  UINT64_C(0x0A037DBED8) /* int32_t:  signed PDAF defocus    */
-#define Z8_DRAM_MF_THRESH_VA          UINT64_C(0x0A037DBCDC) /* int32_t:  stock in-focus thresh  */
+#define Z8_DRAM_MF_PDAF_STATE_PTR_VA  UINT64_C(0x0A037DBF00) /* ptr -> PDAF result (+0x1C status, +0x26 conf) */
+#define Z8_DRAM_MF_THRESH_VA          UINT64_C(0x0A037DBCDC) /* int32_t:  stock in-focus thresh (Q8 um) */
+#define Z8_MF_PDAF_DEFAULT_THRESH     8192                   /* 32 um in Q8 um when stock thresh == 0 */
 
 /* User focus-point grid XY (int16_t[2]: gx in 0..36, gy in 0..24) verified in z8_af_b1_abi.h */
 #define Z8_DRAM_MF_SS_STATE_VA        UINT64_C(0x0A04842B00)
@@ -99,6 +109,7 @@ uint32_t mf_confirm_is_shutdown(void);
 uint8_t  mf_confirm_get_cfg(uint32_t idx);
 uint32_t mf_confirm_admit_el1_hook(uint32_t orig_ret);
 void     mf_confirm_plane3_observe_c(uint32_t dev_mask, const void *af_frame);
+void     mf_confirm_pdaf_observe_c(uintptr_t arg_x0, uintptr_t arg_x1, uint32_t ret_w0);
 uint32_t mf_confirm_now_ms(void);
 
 /* Shared LiveView overlay exports consumed by core/runtime/media/overlay.inc */

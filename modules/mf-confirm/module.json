@@ -139,16 +139,16 @@
       {
         "key": "ring_dir",
         "title": {
-          "en": "Focus Ring Direction",
-          "sc": "对焦环方向",
-          "tc": "對焦環方向",
-          "ja": "フォーカスリング方向"
+          "en": "Manual Ring Direction",
+          "sc": "手动对焦环方向",
+          "tc": "手動對焦環方向",
+          "ja": "手動フォーカスリング方向"
         },
         "help": {
-          "en": "Match lens ring direction for the Focus\nRing Turn Hint guide (N or R).",
-          "sc": "适配镜头的对焦环拧动方向，联动\n“对焦环旋转指示”的橙色高亮箭头。",
-          "tc": "適配鏡頭的對焦環轉動方向，聯動\n「對焦環旋轉指示」的橘色高亮箭頭。",
-          "ja": "フォーカスリング回転方向ガイドのハイラ\nイト向きをレンズの回転方向に合わせます。"
+          "en": "For lenses not using f8 (non-CPU, F,\nmechanical Z). Z AF lenses follow f8.\nAlso flips non-CPU rangefinder arrows.",
+          "sc": "仅对不受 f8 控制的镜头生效（无触点、F口、\n纯机械Z口）；Z自动镜头始终跟随 f8。\n非 CPU 镜头下同步反转左下角合焦箭头。",
+          "tc": "僅對不受 f8 控制的鏡頭生效（無觸點、F接環、\n純機械Z接環）；Z自動鏡頭始終跟隨 f8。\n非 CPU 鏡頭下同步反轉左下角合焦箭頭。",
+          "ja": "f8非対応レンズ(非CPU/F/機械Z)に適用。\nZ AFレンズは常にf8に従います。\n非CPUレンズは左下合焦矢印も反転。"
         },
         "choices": [
           {
@@ -232,6 +232,13 @@
       "handler": "mf_confirm_plane3_box_entry",
       "before": "z8_fp_plane3_box_entry",
       "why": "Read-only observer of live Plane-3 focus box pixel rect before stock 0x4038171C / face-priority"
+    },
+    {
+      "va": "0x40E11464",
+      "stock": "c3020094",
+      "kind": "BL",
+      "handler": "mf_confirm_pdaf_entry",
+      "why": "Synchronous MF PDAF snapshot after 0x40E11F70 and non-CPU N/R rangefinder arrow linkage"
     }
   ]
 }
